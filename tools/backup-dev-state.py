@@ -1,6 +1,7 @@
 """Create a verified recovery snapshot while MyCouchDev is stopped."""
 import os
 import sqlite3
+from contextlib import closing
 import shutil
 from pathlib import Path
 from datetime import datetime, timezone
@@ -22,8 +23,8 @@ def main():
     target.mkdir()
     try:
         for source in sources[:2]:
-            with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as src:
-                with sqlite3.connect(target / source.name) as dst:
+            with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src:
+                with closing(sqlite3.connect(target / source.name)) as dst:
                     src.backup(dst)
                     if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                         raise RuntimeError(f"Integrity check failed: {source.name}")
