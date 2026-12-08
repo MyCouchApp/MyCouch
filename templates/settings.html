@@ -43,16 +43,46 @@
     } catch(e){status.textContent=e.message;}
     finally{button.disabled=false;}
   });
+  async function waitForUpdate(expected, previous, started){
+    const deadline=Date.now()+30*60*1000;
+    while(Date.now()<deadline){
+      await new Promise(resolve=>setTimeout(resolve,3000));
+      try {
+        const r=await fetch('/api/dev-update/status',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+        if(!r.ok) throw new Error('Unavailable');
+        const d=await r.json();
+        const w=d.worker || {};
+        const fresh=w.timestamp && w.timestamp!==previous;
+        if(fresh && w.state==='installed' && d.build===expected){
+          status.textContent='Update successful! Running build '+expected.slice(0,7);
+          alert('Update successful! MyCouchDev is now running build '+expected.slice(0,7)+'. The page will reload.');
+          location.reload();
+          return;
+        }
+        if(fresh && w.state==='failed'){
+          status.textContent='Update failed. Running build: '+d.build.slice(0,7)+'. Inspect worker status locally.';
+          alert(status.textContent);
+          return;
+        }
+        status.textContent=fresh && w.state==='installing'?'Installing update and verifying application health…':'Waiting for the update worker…';
+      } catch(e){status.textContent='Waiting for MyCouchDev to reconnect…';}
+    }
+    status.textContent='Update confirmation timed out. Inspect worker status before retrying.';
+    alert(status.textContent);
+  }
   install.addEventListener('click',async function(){
     if(!target || !confirm('Install development build '+target.slice(0,7)+'? MyCouchDev will restart.')) return;
     install.disabled=true; button.disabled=true;
     status.textContent='Submitting installation request…';
+    let previous=null;
+    try {const r=await fetch('/api/dev-update/status',{cache:'no-store'});if(!r.ok)throw new Error('Status unavailable');previous=(await r.json()).worker.timestamp || null;} catch(e){status.textContent='Cannot verify current worker status. Reload before retrying.';return;}
     try {
       const r=await fetch('/api/dev-update/install',{method:'POST',headers:{'X-CSRF-Token':{{ csrf_token()|tojson }}},body:new URLSearchParams({target:target})});
       const data=await r.json();
       if(!r.ok) throw new Error(data.error || 'Installation request failed.');
-      status.textContent='Installation requested. MyCouchDev will restart. Refresh this page after a few minutes to verify the result.';
-    } catch(e){status.textContent=e.message+' Check worker status before retrying.';}
+      status.textContent='Installation requested. Waiting for completion…';
+    } catch(e){status.textContent='Request outcome uncertain. Checking worker status…';}
+    await waitForUpdate(target,previous,Date.now());
   });
 })();
 </script>
