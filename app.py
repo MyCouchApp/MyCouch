@@ -347,8 +347,32 @@ def security_headers(response):
 def robots_txt():
     return Response('User-agent: *\\nDisallow: /\\n',mimetype='text/plain',headers={'Cache-Control':'public, max-age=3600'})
 
+# Development-only readiness marker, captured once at process startup.
+_DEV_BUILD = None
+if os.name == 'nt' and os.path.normcase(APP_DIR) == os.path.normcase(r'C:\Scripts\MyCouchDev'):
+    try:
+        import subprocess
+        _DEV_BUILD = subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], cwd=APP_DIR,
+            timeout=5, stderr=subprocess.DEVNULL
+        ).decode('ascii').strip()
+        if not re.fullmatch(r'[0-9a-f]{40}', _DEV_BUILD):
+            _DEV_BUILD = None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        _DEV_BUILD = None
+
+@app.get('/_dev/health')
+def dev_health():
+    if not _DEV_BUILD or request.remote_addr != '127.0.0.1' or request.host != '127.0.0.1:8090':
+        abort(404)
+    response = jsonify(status='ok', build=_DEV_BUILD)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
 @app.before_request
 def security_gate():
+    if request.endpoint == 'dev_health':
+        return None
     g.is_admin=is_admin()
     endpoint=request.endpoint
     # First run: require creation of an admin account before exposing the site.
