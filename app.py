@@ -405,6 +405,43 @@ def dev_update_check():
     except (OSError, ValueError, subprocess.SubprocessError):
         return jsonify(error='Development update check failed. Inspect locally.'), 503
 
+@app.post('/api/dev-update/install')
+def dev_update_install():
+    if not _DEV_BUILD or not is_admin():
+        abort(404)
+    target = request.form.get('target', '')
+    if not re.fullmatch(r'[0-9a-f]{40}', target) or target != session.get('dev_update_target') or target == _DEV_BUILD:
+        return jsonify(error='Check for updates again before installing.'), 409
+    root = r'C:\Scripts\MyCouchDev-Worker'
+    pending = os.path.join(root, 'request.json')
+    temp = None
+    try:
+        # Hold the same exclusive Windows file lock used by the worker.
+        import msvcrt
+        with open(os.path.join(root, 'worker.lock'), 'a+b') as lock:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            try:
+                if os.path.exists(pending):
+                    return jsonify(error='An update request is already pending.'), 409
+                fd, temp = tempfile.mkstemp(dir=root, suffix='.tmp')
+                with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                    json.dump({'action': 'install', 'target': target}, f)
+                os.rename(temp, pending)
+                temp = None
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        subprocess.run(['schtasks.exe', '/Run', '/TN', 'MyCouchDev-Updater'],
+                       capture_output=True, timeout=15, check=True)
+        session.pop('dev_update_target', None)
+        return jsonify(accepted=True), 202
+    except (OSError, subprocess.SubprocessError):
+        return jsonify(error='Unable to queue or start worker. Inspect locally before retrying.'), 503
+    finally:
+        if temp and os.path.exists(temp):
+            os.unlink(temp)
+
 @app.before_request
 def security_gate():
     if request.endpoint == 'dev_health':
