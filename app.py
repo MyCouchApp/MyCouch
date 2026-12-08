@@ -3422,3 +3422,5 @@ if __name__=='__main__':
     if setting('discord_bot_enabled','0')=='1' and setting('discord_bot_token','').strip():
         threading.Thread(target=_discord_bot_worker,daemon=True,name='MyCouchDiscordBot').start()
     app.run(host='0.0.0.0',port=int(os.environ.get('PORT','8090')),debug=False)
+
+# Development updater: controlled Python recovery test.
