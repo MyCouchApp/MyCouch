@@ -42,6 +42,11 @@ try {
     try {
         Stop-App
         if ((Git-Checked rev-parse HEAD) -ne $plan.Installed -or (Git-Checked status --porcelain)) { throw 'Working tree changed.' }
+        $snapshot = & .\.venv\Scripts\python.exe .\tools\backup-dev-state.py
+        if ($LASTEXITCODE -ne 0 -or -not $snapshot) { throw 'Recovery snapshot failed.' }
+        & .\.venv\Scripts\python.exe .\tools\verify-dev-recovery.py $snapshot
+        if ($LASTEXITCODE -ne 0) { throw 'Recovery verification failed.' }
+        Write-Output "Recovery point: $snapshot"
         Git-Checked merge --ff-only $plan.Available
         Start-ScheduledTask -TaskName 'MyCouchDev'
         Wait-Build $plan.Available
