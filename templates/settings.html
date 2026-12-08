@@ -4,6 +4,43 @@
   <h1>Settings</h1>
   <p>Configure your library cache, integrations, schedules and MyCouch preferences.</p>
 </section>
+<div class="card p-3 mb-4 d-none" id="devUpdates">
+  <h5>Development Updates</h5>
+  <p class="text-muted">MyCouchDev · development branch · automatic recovery</p>
+  <p>Running build: <code id="devBuild"></code></p>
+  <p id="devStatus" role="status"></p>
+  <div><button type="button" class="btn btn-primary" id="devCheck">Check for Updates</button></div>
+  <pre class="mt-3 text-wrap" id="devChanges"></pre>
+</div>
+<script>
+(async function(){
+  const panel=document.getElementById('devUpdates');
+  const status=document.getElementById('devStatus');
+  const button=document.getElementById('devCheck');
+  try {
+    const r=await fetch('/api/dev-update/status',{cache:'no-store'});
+    if(!r.ok) return;
+    const data=await r.json();
+    if(!data.build) return;
+    document.getElementById('devBuild').textContent=data.build.slice(0,7);
+    status.textContent=data.worker.message || 'Ready to check for updates.';
+    panel.classList.remove('d-none');
+  } catch(e){return;}
+  button.addEventListener('click',async function(){
+    button.disabled=true;
+    status.textContent='Checking GitHub…';
+    document.getElementById('devChanges').textContent='';
+    try {
+      const r=await fetch('/api/dev-update/check',{method:'POST',headers:{'X-CSRF-Token':{{ csrf_token()|tojson }}},cache:'no-store'});
+      const data=await r.json();
+      if(!r.ok) throw new Error(data.error || 'Update check failed.');
+      status.textContent=data.update_available?'Update available: '+data.available.slice(0,7):'You are up to date.';
+      document.getElementById('devChanges').textContent=[].concat(data.changed_files || []).join('\n');
+    } catch(e){status.textContent=e.message;}
+    finally{button.disabled=false;}
+  });
+})();
+</script>
 <div class="card p-3 mb-4">
   <div class="d-flex justify-content-between align-items-center gap-3">
     <div><h5 class="mb-1">Local library cache</h5><p class="text-muted mb-0">{% if cache %}Last refreshed: <b>{{cache.refreshed_at}}</b><br>{{cache.movie_files}} movie files · {{cache.tv_shows}} TV shows · {{cache.episodes}} episodes{% else %}Not built yet.{% endif %}</p></div>
