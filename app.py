@@ -369,6 +369,42 @@ def dev_health():
     response.headers['Cache-Control'] = 'no-store'
     return response
 
+# Development update API: fixed commands only, protected by security_gate.
+@app.get('/api/dev-update/status')
+def dev_update_status():
+    if not _DEV_BUILD or not is_admin():
+        abort(404)
+    state = {}
+    try:
+        with open(r'C:\Scripts\MyCouchDev-Worker\status.json', encoding='utf-8-sig') as f:
+            raw = json.load(f)
+        state = {k: raw.get(k) for k in ('state', 'message', 'timestamp')}
+    except (OSError, ValueError):
+        pass
+    return jsonify(build=_DEV_BUILD, worker=state)
+
+@app.post('/api/dev-update/check')
+def dev_update_check():
+    if not _DEV_BUILD or not is_admin():
+        abort(404)
+    try:
+        result = subprocess.run(
+            ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+             '-File', os.path.join(APP_DIR, 'tools', 'check-dev-update.ps1')],
+            cwd=APP_DIR, capture_output=True, text=True, timeout=60, check=True)
+        plan = json.loads(result.stdout)
+        if plan.get('Installed') != _DEV_BUILD:
+            return jsonify(error='Running build differs from installed commit. Restart required.'), 409
+        target = plan.get('Available', '')
+        if not re.fullmatch(r'[0-9a-f]{40}', target):
+            raise ValueError('Invalid target')
+        session['dev_update_target'] = target
+        return jsonify(installed=_DEV_BUILD, available=target,
+                       update_available=bool(plan.get('UpdateAvailable')),
+                       changed_files=plan.get('ChangedFiles', []))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return jsonify(error='Development update check failed. Inspect locally.'), 503
+
 @app.before_request
 def security_gate():
     if request.endpoint == 'dev_health':
