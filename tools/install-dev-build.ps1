@@ -39,6 +39,41 @@ try {
     }
     if (-not $Apply) { Write-Output 'Preview only.'; return }
     Wait-Build $plan.Installed
+    $restoreRequired = $false
+    $applicationChange = @($plan.ChangedFiles | Where-Object { $_ -match '\.py
+        if ((Git-Checked rev-parse HEAD) -ne $plan.Installed -or (Git-Checked status --porcelain)) { throw 'Working tree changed.' }
+        $snapshot = & .\.venv\Scripts\python.exe .\tools\backup-dev-state.py
+        if ($LASTEXITCODE -ne 0 -or -not $snapshot) { throw 'Recovery snapshot failed.' }
+        & .\.venv\Scripts\python.exe .\tools\verify-dev-recovery.py $snapshot
+        if ($LASTEXITCODE -ne 0) { throw 'Recovery verification failed.' }
+        Write-Output "Recovery point: $snapshot"
+        Git-Checked merge --ff-only $plan.Available
+        $restoreRequired = $applicationChange
+        Start-ScheduledTask -TaskName 'MyCouchDev'
+        Wait-Build $plan.Available
+        if ($TestRollback) { throw 'Intentional recovery test.' }
+        Write-Output 'Installation and build readiness: PASS'
+    } catch {
+        $failure = $_
+        Stop-App
+        $current = Git-Checked rev-parse HEAD
+        if ($current -ne $plan.Installed -and $current -ne $plan.Available) { throw 'Unexpected HEAD; manual recovery required.' }
+        if (Git-Checked status --porcelain) { throw 'Working tree changed; manual recovery required.' }
+        if ($current -eq $plan.Available) { Git-Checked reset --keep $plan.Installed }
+        if ($restoreRequired) {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\tools\restore-dev-live.ps1' -Snapshot $snapshot -Apply
+            if ($LASTEXITCODE -ne 0) { throw 'Database restoration failed. Application left stopped; manual recovery required.' }
+        }
+        Start-ScheduledTask -TaskName 'MyCouchDev'
+        Wait-Build $plan.Installed
+        Write-Output "Rollback verified: $($plan.Installed)"
+        if (-not $TestRollback -or $failure.Exception.Message -ne 'Intentional recovery test.') { throw $failure }
+    }
+} finally {
+    $mutex.ReleaseMutex()
+    $mutex.Dispose()
+}
+ }).Count -gt 0
     try {
         Stop-App
         if ((Git-Checked rev-parse HEAD) -ne $plan.Installed -or (Git-Checked status --porcelain)) { throw 'Working tree changed.' }
