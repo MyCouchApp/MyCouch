@@ -1,8 +1,8 @@
 # 🛋️ MyCouch
 
-**Current release: v2.9.21**
+**Current release: v3.0.0**
 
-v2.9.21 introduces automatic Plex NAS backup discovery, safer library cache refreshes, backup status monitoring and improved Docker deployment with Waitress.
+v3.0.0 establishes a dedicated development workflow with browser-driven development updates, verified backups and automatic recovery, while retaining the existing production deployment and media features.
 
 <img src="static/mycouch-github.png" alt="MyCouch couch mascot" width="180">
 
@@ -12,7 +12,23 @@ MyCouch is a self-hosted companion for exploring and understanding a Plex media 
 
 > MyCouch is an independent project and is not affiliated with Plex, Tautulli, Radarr, Sonarr, Discord, Emby or Jellyfin.
 
-## Current release — v2.9.21
+## Current release — v3.0.0
+
+### v3.0.0 — Development & Release Management
+
+- Adds a dedicated Windows development workflow with administrator-only update controls in Settings.
+- Check for updates, review changed files and install an approved development commit from the browser.
+- Displays update status and completion notifications, with running-build verification.
+- Development installer creates verified SQLite backups and supports automatic rollback and database recovery on failed installations.
+- Protects startup scripts, local configuration and runtime data from development updates.
+- Development update controls are disabled in normal production deployments; production upgrades remain manual.
+- Retains existing Plex backup discovery, library features and Docker support.
+
+**Upgrade note:** Back up application data before upgrading. Existing runtime databases and `.pla-secret` remain compatible. No production updater setup is required.
+
+[View the v3.0.0 release](https://github.com/MyCouchApp/MyCouch/releases/tag/v3.0.0)
+
+## Previous releases
 
 ### v2.9.21 — Automatic Plex Backup Management
 
