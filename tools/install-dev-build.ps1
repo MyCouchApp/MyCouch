@@ -19,12 +19,12 @@ function Wait-Build([string]$Commit) {
 function Stop-App {
     Stop-ScheduledTask -TaskName 'MyCouchDev'
     for ($i=0; $i -lt 30; $i++) {
-        if (-not (Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue)) { return }
+        if ((Get-ScheduledTask -TaskName 'MyCouchDev').State -eq 'Ready' -and -not (Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue)) { return }
         Start-Sleep -Seconds 2
     }
     throw 'Application did not stop.'
 }
-$mutex = New-Object System.Threading.Mutex($false, 'Local\MyCouchDevInstaller')
+$mutex = New-Object System.Threading.Mutex($false, 'Global\MyCouchDevInstaller')
 if (-not $mutex.WaitOne(0)) { $mutex.Dispose(); throw 'Another installer is running.' }
 try {
     $check = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\tools\check-dev-update.ps1'
