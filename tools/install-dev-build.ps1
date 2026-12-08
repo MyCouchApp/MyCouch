@@ -32,10 +32,9 @@ try {
     $plan = $check | ConvertFrom-Json
     if (-not $plan.UpdateAvailable) { Write-Output 'Already up to date.'; return }
     $plan | ConvertTo-Json -Depth 4
-    # First recovery test is restricted to documentation and ordinary CSS files.
-    # Python, dependencies, scripts, templates and database migrations are not supported yet.
+    # Permit controlled app.py updates with database recovery; dependencies remain blocked.
     foreach ($path in $plan.ChangedFiles) {
-        if ($path -notmatch '^(docs/[a-zA-Z0-9_-]+\.md|static/[a-zA-Z0-9_-]+\.css)$') { throw "Unsupported change: $path" }
+        if ($path -notmatch '^(app\.py|docs/[a-zA-Z0-9_-]+\.md|static/[a-zA-Z0-9_-]+\.css)$') { throw "Unsupported change: $path" }
     }
     if (-not $Apply) { Write-Output 'Preview only.'; return }
     Wait-Build $plan.Installed
