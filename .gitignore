@@ -37,3 +37,6 @@ Thumbs.db
 
 # Machine-specific Docker configuration
 /docker-compose.override.yml
+
+# Local Windows Plex snapshots
+/PlexSnapshot/
