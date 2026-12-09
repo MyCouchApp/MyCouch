@@ -3110,7 +3110,7 @@ def seerr_discovery():
         finally: c.close()
     if configured:
         try:
-            data=_seerr_get('search' if q else 'discover/trending',dict({'page':1},**({'query':q} if q else {})))
+            data=_seerr_get('search' if q else 'discover/trending',({'query':q,'page':1,'language':'en'} if q else {'page':1}))
             for item in data.get('results',[])[:20]:
                 kind=item.get('mediaType')
                 if kind not in ('movie','tv'): continue
@@ -3118,8 +3118,9 @@ def seerr_discovery():
                 info=item.get('mediaInfo') or {}
                 entry['availability']={2:'Pending request',3:'Processing',4:'Partially available',5:'Available in Seerr'}.get(info.get('status'),'Not confirmed')
                 results.append(entry)
-        except Exception:
+        except Exception as e:
             unavailable=True
+            print('[seerr] '+('search' if q else 'trending')+' failed: '+(str(e) if isinstance(e,RuntimeError) else type(e).__name__),flush=True)
     response=jsonify(local=local,results=results,configured=configured,unavailable=unavailable)
     response.headers['Cache-Control']='private, no-store'
     return response
