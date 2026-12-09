@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.4'
+APP_VERSION='3.1.0-dev.5'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -834,7 +834,7 @@ def tautulli_dashboard_stats(days=30):
             for kind,rows in (('movie',pm),('tv',pt)):
                 for r in rows:
                     ident=identities.get((kind,r['item_id']))
-                    item=_resolve_tautulli_item(kind,r['item_id'],cc=cc,identities=identities)
+                    item=_resolve_tautulli_item(kind,r['item_id'],cc=cc,identities=identities,local_only=True)
                     if item:
                         r['title'],r['year'],r['current_item_id']=item['title'],item['year'],item['current_id']
                         if item['current_id'] != r['item_id']:
@@ -2487,7 +2487,7 @@ def _save_tautulli_current_id(kind,item_id,current_id):
         c.commit()
     finally: c.close()
 
-def _resolve_tautulli_item(kind,item_id,cc=None,identities=None):
+def _resolve_tautulli_item(kind,item_id,cc=None,identities=None,local_only=False):
     """Resolve a historical Tautulli ratingKey to the current local Plex cache item.
 
     Exact IDs are preferred. Historical IDs are then resolved from the saved identity.
@@ -2503,7 +2503,7 @@ def _resolve_tautulli_item(kind,item_id,cc=None,identities=None):
         # This is the key v2.9.14.3 fix: stale cache rows must flow through historical
         # title/year relinking instead of being accepted as current IDs.
         if item:
-            live=_plex_item_exists(item_id)
+            live=None if local_only else _plex_item_exists(item_id)
             if live is True or live is None:
                 return dict(item)
             print(f'[relink] {kind} cached item {item_id} is stale in Plex; attempting historical relink',flush=True)
@@ -2540,12 +2540,12 @@ def _resolve_tautulli_item(kind,item_id,cc=None,identities=None):
         unique={int(x['current_id']):x for x in matches if x.get('current_id') is not None}
         live_unique={}
         for cid,x in unique.items():
-            live=_plex_item_exists(cid)
+            live=None if local_only else _plex_item_exists(cid)
             if live is not False: live_unique[cid]=x
         if live_unique: unique=live_unique
         if len(unique)==1:
             found=next(iter(unique.values()))
-            if found['current_id'] != item_id:
+            if found['current_id'] != item_id and not local_only:
                 _save_tautulli_current_id(kind,item_id,found['current_id'])
                 if identities is not None and (kind,item_id) in identities:
                     identities[(kind,item_id)]['current_item_id']=found['current_id']
@@ -2575,7 +2575,7 @@ def _dashboard_recently_watched(limit=6):
     cc=cache_conn(); out=[]; seen=set()
     try:
         for r in rows:
-            item=_resolve_tautulli_item(r['kind'],r['item_id'],cc=cc,identities=identities)
+            item=_resolve_tautulli_item(r['kind'],r['item_id'],cc=cc,identities=identities,local_only=True)
             if not item: continue
             current_id=item['current_id']; key=(r['kind'],current_id)
             if key in seen: continue
