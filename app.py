@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.3'
+APP_VERSION='3.1.0-dev.4'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -3108,7 +3108,22 @@ def request_detail(kind,media_id):
         detail['kind']=kind
         detail['id']=media_id
         detail['status']=(raw.get('mediaInfo') or {}).get('status',1)
-        detail['seasons']=[{'number':x['seasonNumber'],'name':x.get('name')} for x in (raw.get('seasons') or []) if isinstance(x.get('seasonNumber'),int) and x['seasonNumber']>0]
+        info=raw.get('mediaInfo') or {}
+        statuses={x.get('seasonNumber'):x.get('status') for x in (info.get('seasons') or []) if isinstance(x,dict)}
+        pending=set()
+        for req in info.get('requests') or []:
+            if req.get('status') in (1,2):
+                pending.update(x.get('seasonNumber') for x in (req.get('seasons') or []) if isinstance(x,dict))
+        detail['seasons']=[]
+        for x in raw.get('seasons') or []:
+            n=x.get('seasonNumber')
+            if not isinstance(n,int) or n<=0: continue
+            status=statuses.get(n,1 if detail['status']==1 else None)
+            label={1:'Request',2:'Pending request',3:'Processing',4:'Partially available on Plex',5:'Available on Plex'}.get(status,'Check availability')
+            if n in pending and status not in (3,5): label='Already requested'
+            detail['seasons'].append({'number':n,'name':x.get('name'),'label':label,'selectable':status==1 and n not in pending})
+        detail['seasons'].sort(key=lambda x:x['number'])
+        detail['poster']=detail['posterPath'] if re.fullmatch(r'/[A-Za-z0-9_.-]+',detail['posterPath'] or '') else None
         return render_template('requests.html',detail=detail)
     except Exception:
         return render_template('requests.html',detail=None,error='Programme details unavailable. Please try again.'),502
