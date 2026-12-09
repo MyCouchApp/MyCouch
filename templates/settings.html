@@ -87,6 +87,24 @@
 })();
 </script>
 <div class="card p-3 mb-4">
+  <h5>Seerr Discovery</h5>
+  <p class="text-muted">Connect Seerr for movie and TV discovery. Requests are disabled in this build.</p>
+  <form method="post" action="{{url_for('seerr_save')}}">
+    <input type="hidden" name="_csrf" value="{{csrf_token()}}">
+    <label class="form-label" for="seerrUrl">Server URL</label>
+    <input class="form-control mb-2" id="seerrUrl" name="seerr_url" type="url" value="{{seerr.url}}" placeholder="http://seerr:5055" required>
+    <label class="form-label" for="seerrKey">API key</label>
+    <input class="form-control mb-2" id="seerrKey" name="seerr_api_key" type="password" autocomplete="new-password" placeholder="{{'Saved — leave blank to retain' if seerr.key else 'Enter API key'}}">
+    <label class="form-label" for="seerrRegion">Discovery region (reserved for provider filters)</label>
+    <input class="form-control mb-3" id="seerrRegion" name="seerr_region" maxlength="2" value="{{seerr.region}}" required>
+    <button class="btn btn-primary" type="submit">Save Seerr Settings</button>
+  </form>
+  <form method="post" action="{{url_for('seerr_test')}}" class="mt-2">
+    <input type="hidden" name="_csrf" value="{{csrf_token()}}">
+    <button class="btn btn-outline-secondary" type="submit">Test Connection</button>
+  </form>
+</div>
+<div class="card p-3 mb-4">
   <div class="d-flex justify-content-between align-items-center gap-3">
     <div><h5 class="mb-1">Local library cache</h5><p class="text-muted mb-0">{% if cache %}Last refreshed: <b>{{cache.refreshed_at}}</b><br>{{cache.movie_files}} movie files · {{cache.tv_shows}} TV shows · {{cache.episodes}} episodes{% else %}Not built yet.{% endif %}</p></div>
     <form method="post" action="/refresh-cache" id="refreshForm"><input type="hidden" name="_csrf" value="{{csrf_token()}}"><button class="btn btn-success" type="submit" id="refreshBtn">Update Plex Now</button></form>
