@@ -27,7 +27,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.1-dev.1'
+APP_VERSION='3.1.1-dev.2'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -3673,6 +3673,9 @@ def leaving_soon_settings():
 @app.get('/changelog')
 def changelog():
     versions = [
+        ('v3.1.1', 'Production Requests: enables independent administrator controls for movie and TV requests through Seerr. Requests use the signed-in Plex user’s matched Seerr account and personal request history.'),
+        ('v3.1.0', 'Discovery & Requests: faster dashboard with independently loaded sections, unified Plex and Seerr search and trending discovery, movie and TV season requests, and personal request history with artwork and availability statuses.'),
+        ('v3.0.0', 'Development & Release Management: administrator-only browser-driven development updates, verified SQLite backups, running-build verification and automatic rollback. Production upgrades remain manual.'),
         ('v2.9.21', 'Automatic Plex Backup Management: automatically discovers the newest valid Plex database backup from a configured NAS directory, safely builds the local library cache from a read-only SQLite snapshot, and skips scheduled refreshes when the backup is unchanged. Failed refreshes preserve the existing cache. Admin Settings now displays the selected backup filename, last successful refresh and live backup status. Added Waitress production serving and portable Docker Compose configuration.'),
         ('v2.9.20', 'File Processing: read-only FileFlows processing, processed totals, problems and reported space savings; refreshed Services dashboard with status cards and icons; interface and encoding fixes.'),
         ('v2.9.19.2', 'Services: Uptime Kuma status and response-time dashboard, settings connection test, periodic refresh and reorganised navigation.'),
