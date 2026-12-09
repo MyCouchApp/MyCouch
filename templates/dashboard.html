@@ -43,6 +43,8 @@
     const name=document.createElement('strong');name.textContent=title;el.append(name);
     const meta=document.createElement('small');meta.className='d-block';meta.textContent=[item.mediaType==='movie'?'Movie':'TV',isLocal?item.year:(item.releaseDate||item.firstAirDate||'').slice(0,4)].filter(Boolean).join(' · ');el.append(meta);
     const label=document.createElement('small');label.className='d-block mt-1';label.textContent=isLocal?'Available on Plex':item.availability;el.append(label);
+    if(!isLocal && Number.isInteger(item.id)){const link=document.createElement('a');link.className='btn btn-sm btn-outline-primary mt-2';link.href='/requests/'+item.mediaType+'/'+item.id;link.textContent=item.availability==='Request'?'Request': 'View details';el.append(link);}
+
     return el;
   }
   async function load(q){
