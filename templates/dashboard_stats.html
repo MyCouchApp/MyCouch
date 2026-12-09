@@ -1,0 +1,28 @@
+{% if stats %}
+<section class="panel mb-4"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><div><h3 class="mb-1">Tautulli activity</h3><div class="text-muted small">All Plex users · last synced {{tautulli_last_sync}}</div></div><form method="get"><select class="form-select" name="activity_days" onchange="this.form.submit()"><option value="7" {% if stats.days==7 %}selected{% endif %}>Last 7 days</option><option value="30" {% if stats.days==30 %}selected{% endif %}>Last 30 days</option><option value="90" {% if stats.days==90 %}selected{% endif %}>Last 90 days</option><option value="365" {% if stats.days==365 %}selected{% endif %}>Last year</option><option value="0" {% if stats.days==0 %}selected{% endif %}>All Time</option></select></form></div><div class="row g-3 mb-4"><div class="col-md-6 col-xl-3"><div class="metric"><span>Viewing hours</span><strong>{{stats.hours}}</strong><small>{{stats.plays|int}} plays</small></div></div><div class="col-md-6 col-xl-3"><div class="metric"><span>Active users</span><strong>{{stats.users}}</strong><small>unique viewers</small></div></div><div class="col-md-6 col-xl-3"><div class="metric"><span>Movie plays</span><strong>{{stats.movies}}</strong><small>completed/history plays</small></div></div><div class="col-md-6 col-xl-3"><div class="metric"><span>TV plays</span><strong>{{stats.episodes}}</strong><small>episode history plays</small></div></div></div><div class="popular-media-grid">
+  <div>
+    <div class="popular-section-head"><div><h5>Popular movies</h5><small>Most watched in this period</small></div><a href="/movies?filter=popular_{{stats.days if stats.days else 'all'}}">View all →</a></div>
+    <div class="popular-poster-grid">
+      {% for x in stats.popular_movies[:10] %}
+      <a class="popular-poster-card" href="/movie/{{x.current_item_id or x.item_id}}" data-media-preview>
+        <span class="popular-rank">#{{loop.index}}</span>
+        <div class="popular-poster-frame"><img src="{{ url_for('smart_search_poster', item_id=(x.current_item_id or x.item_id)) }}" alt="{{x.title}} poster" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="poster-fallback"><span><b>Poster unavailable</b><small>Movie</small></span></span></div>
+        <span class="popular-card-title">{{x.title}}{% if x.year %} <em>{{x.year}}</em>{% endif %}</span>
+      </a>
+      {% else %}<div class="muted">No movie activity in this period.</div>{% endfor %}
+    </div>
+  </div>
+  <div>
+    <div class="popular-section-head"><div><h5>Popular TV</h5><small>Most watched in this period</small></div><a href="/tv?filter=popular_{{stats.days if stats.days else 'all'}}">View all →</a></div>
+    <div class="popular-poster-grid">
+      {% for x in stats.popular_tv[:10] %}
+      <a class="popular-poster-card" href="/show/{{x.current_item_id or x.item_id}}" data-media-preview>
+        <span class="popular-rank">#{{loop.index}}</span>
+        <div class="popular-poster-frame"><img src="{{ url_for('smart_search_poster', item_id=(x.current_item_id or x.item_id)) }}" alt="{{x.title}} poster" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="poster-fallback"><span><b>Poster unavailable</b><small>TV Show</small></span></span></div>
+        <span class="popular-card-title">{{x.title}}{% if x.year %} <em>{{x.year}}</em>{% endif %}</span>
+      </a>
+      {% else %}<div class="muted">No TV activity in this period.</div>{% endfor %}
+    </div>
+  </div>
+</div></section>
+{% else %}<section class="panel mb-4"><h3>Tautulli activity</h3><p class="text-muted mb-0">Run a Full Rescan in Settings to enable multi-user dashboard statistics.</p></section>{% endif %}
