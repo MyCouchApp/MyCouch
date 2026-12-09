@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.0.0'
+APP_VERSION='3.1.0-dev.1'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -3030,6 +3030,83 @@ def plex_connection_save():
     except Exception as e: flash('Plex settings saved; connection test failed: '+str(e),'warning')
     return redirect(url_for('settings'))
 
+
+# Seerr discovery foundation: administrator-only, read-only upstream calls.
+def _seerr_url(value):
+    from urllib.parse import urlsplit
+    value=value.strip().rstrip('/')
+    parsed=urlsplit(value)
+    if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError('Enter a valid HTTP or HTTPS Seerr server URL.')
+    if any(ch.isspace() for ch in value):
+        raise ValueError('Invalid Seerr server URL.')
+    return value
+
+def _seerr_get(endpoint, params=None):
+    if endpoint not in ('auth/me','discover/trending','search'):
+        raise ValueError('Unsupported discovery endpoint.')
+    base=_seerr_url(setting('seerr_url',''))
+    key=setting('seerr_api_key','')
+    if not key:
+        raise ValueError('Configure Seerr first.')
+    with requests.Session() as client:
+        client.trust_env=False
+        response=client.get(base+'/api/v1/'+endpoint,params=params,
+                            headers={'X-Api-Key':key,'Accept':'application/json'},
+                            timeout=(3,10),allow_redirects=False)
+        if response.status_code != 200:
+            raise RuntimeError('Seerr returned HTTP '+str(response.status_code))
+        return response.json()
+
+@app.post('/seerr/save')
+def seerr_save():
+    if not is_admin(): abort(403)
+    try:
+        base=_seerr_url(request.form.get('seerr_url',''))
+        region=request.form.get('seerr_region','NZ').strip().upper()
+        if not re.fullmatch(r'[A-Z]{2}',region): raise ValueError('Use a two-letter region code.')
+        key=request.form.get('seerr_api_key','').strip()
+        if any(ch.isspace() for ch in key) or len(key)>512: raise ValueError('Invalid API key format.')
+        if base != setting('seerr_url','') and not key and setting('seerr_api_key',''):
+            raise ValueError('Re-enter the API key when changing the server URL.')
+        c=config()
+        try:
+            values=[('seerr_url',base),('seerr_region',region)]
+            if key: values.append(('seerr_api_key',key))
+            c.executemany('insert or replace into settings(key,value) values(?,?)',values)
+            c.commit()
+        finally: c.close()
+        flash('Seerr settings saved locally.','success')
+    except ValueError as e: flash(str(e),'danger')
+    return redirect(url_for('settings'))
+
+@app.post('/seerr/test')
+def seerr_test():
+    if not is_admin(): abort(403)
+    try:
+        data=_seerr_get('discover/trending',{'page':1})
+        if not isinstance(data,dict) or not isinstance(data.get('results'),list):
+            raise RuntimeError('Unexpected discovery response.')
+        flash('Seerr connected successfully · '+str(len(data['results']))+' trending results returned.','success')
+    except Exception:
+        flash('Seerr connection failed. Check the saved URL, API key and server connectivity.','danger')
+    return redirect(url_for('settings'))
+
+@app.get('/api/seerr/discovery')
+def seerr_discovery():
+    if not is_admin(): abort(403)
+    q=request.args.get('q','').strip()[:200]
+    try:
+        data=_seerr_get('search' if q else 'discover/trending',dict({'page':1},**({'query':q} if q else {})))
+        results=[]
+        for item in data.get('results',[])[:20]:
+            if item.get('mediaType') not in ('movie','tv'): continue
+            results.append({k:item.get(k) for k in ('id','mediaType','title','name','posterPath','releaseDate','firstAirDate','overview')})
+        return jsonify(results=results)
+    except Exception:
+        return jsonify(error='Seerr discovery unavailable. Check connection in Settings.'),502
+
+
 @app.post('/uptime-kuma/save')
 def uptime_kuma_save():
     set_setting('uptime_kuma_url',(request.form.get('uptime_kuma_url') or 'http://192.168.1.200:3001').strip().rstrip('/'))
@@ -3370,7 +3447,8 @@ def settings():
     security={'remember_days':setting('remember_days','30')}
     backup={'enabled':setting('backup_auto_enabled','0')=='1','path':setting('backup_path',''),'time':setting('backup_time','02:00'),'keep':setting('backup_keep','14'),'last_success':setting('backup_last_success','Never'),'running':BACKUP_STATUS.get('running',False),'error':BACKUP_STATUS.get('error')}
     discord={'enabled':setting('discord_auto_enabled','0')=='1','webhook':bool(setting('discord_webhook_url')),'frequency':setting('discord_frequency','weekly'),'time':setting('discord_post_time','19:00'),'weekday':setting('discord_weekday','4'),'cooldown':setting('discord_cooldown_days','90'),'stats_days':setting('discord_stats_days','30'),'categories':set(setting('discord_categories','popular_movie,popular_tv,viewing_hours,storage_hog,forgotten,movie_recommendation,tv_recommendation').split(',')),'movie_webhook':bool(setting('discord_movie_webhook_url')),'tv_webhook':bool(setting('discord_tv_webhook_url')),'last_post':setting('discord_last_post','Never'),'last_error':setting('discord_last_error',''),'leaving_days':setting('leaving_soon_days','14'),'bot_enabled':setting('discord_bot_enabled','0')=='1','bot_token':bool(setting('discord_bot_token')),'bot_guild_id':setting('discord_bot_guild_id',''),'bot_ephemeral':setting('discord_bot_ephemeral','1')=='1','bot_status':dict(DISCORD_BOT_STATUS)}
-    return render_template('settings.html',db=get_db_path(),protected=p,cache=cache_meta(),kuma=kuma,integrations=integrations,tautulli=tautulli,backup=backup,security=security,discord=discord,plex_update=plex_update,plex_connection=plex_connection)
+    seerr={'url':setting('seerr_url',''),'key':bool(setting('seerr_api_key')),'region':setting('seerr_region','NZ')}
+    return render_template('settings.html',seerr=seerr,db=get_db_path(),protected=p,cache=cache_meta(),kuma=kuma,integrations=integrations,tautulli=tautulli,backup=backup,security=security,discord=discord,plex_update=plex_update,plex_connection=plex_connection)
 
 
 # --- v2.9.20 FileFlows read-only dashboard ---------------------------------
