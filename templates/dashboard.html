@@ -41,8 +41,8 @@
     if(path){img.src=path; img.onerror=()=>{img.style.display='none';fallback.style.display='flex';};frame.append(img);}else{fallback.style.display='flex';}
     frame.append(fallback);el.append(frame);
     const name=document.createElement('strong');name.textContent=title;el.append(name);
-    const meta=document.createElement('small');meta.textContent=[item.mediaType==='movie'?'Movie':'TV',isLocal?item.year:(item.releaseDate||item.firstAirDate||'').slice(0,4)].filter(Boolean).join(' · ');el.append(meta);
-    const label=document.createElement('small');label.textContent=isLocal?'In Plex library':item.availability;el.append(label);
+    const meta=document.createElement('small');meta.className='d-block';meta.textContent=[item.mediaType==='movie'?'Movie':'TV',isLocal?item.year:(item.releaseDate||item.firstAirDate||'').slice(0,4)].filter(Boolean).join(' · ');el.append(meta);
+    const label=document.createElement('small');label.className='d-block mt-1';label.textContent=isLocal?'In Plex library':item.availability;el.append(label);
     return el;
   }
   async function load(q){
@@ -64,36 +64,6 @@
   load('');
 })();
 </script>
-
-).test(item.posterPath||'')?'https://image.tmdb.org/t/p/w342'+item.posterPath:'');
-    if(path){img.src=path; img.onerror=()=>{img.style.display='none';fallback.style.display='flex';};frame.append(img);}else{fallback.style.display='flex';}
-    frame.append(fallback);el.append(frame);
-    const name=document.createElement('strong');name.textContent=title;el.append(name);
-    const meta=document.createElement('small');meta.textContent=[item.mediaType==='movie'?'Movie':'TV',isLocal?item.year:(item.releaseDate||item.firstAirDate||'').slice(0,4)].filter(Boolean).join(' · ');el.append(meta);
-    const label=document.createElement('small');label.textContent=isLocal?'In Plex library':item.availability;el.append(label);
-    return el;
-  }
-  async function load(q){
-    if(controller)controller.abort();controller=new AbortController();const current=controller;
-    status.textContent=q?'Searching…':'Loading trending titles…';local.hidden=true;external.hidden=true;
-    try{
-      const response=await fetch('/api/seerr/discovery?'+new URLSearchParams({q}),{signal:current.signal,cache:'no-store'});
-      if(!response.ok)throw Error('Discovery unavailable');
-      const data=await response.json();if(current!==controller)return;
-      local.querySelector('.poster-grid').replaceChildren(...data.local.map(x=>card(x,true)));
-      external.querySelector('.poster-grid').replaceChildren(...data.results.map(x=>card(x,false)));
-      local.hidden=!data.local.length;external.hidden=!data.results.length;
-      document.getElementById('discoveryHeading').textContent=q?'Seerr search results':'Trending movies & TV';
-      status.textContent=data.unavailable?'Seerr is unavailable. Plex search is still available.':!data.configured?'Search your Plex library. External discovery is not configured.':!data.local.length&&!data.results.length?'No matching titles found.':'';
-    }catch(e){if(current===controller&&e.name!=='AbortError')status.textContent='Discovery unavailable. Try again.';}
-  }
-  form.addEventListener('submit',e=>{e.preventDefault();load(input.value.trim());});
-  document.getElementById('universalReset').addEventListener('click',()=>{input.value='';load('');});
-  load('');
-})();
-</script>
-
-
 
 <section class="mc-shortcuts mb-4" aria-label="Explore MyCouch">
   <a class="mc-shortcut" href="/smart-search">
