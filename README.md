@@ -1,18 +1,36 @@
 # 🛋️ MyCouch
 
-**Current release: v3.0.0**
+**Current release: v3.1.1**
 
-v3.0.0 establishes a dedicated development workflow with browser-driven development updates, verified backups and automatic recovery, while retaining the existing production deployment and media features.
+v3.1.1 brings unified Plex and Seerr discovery, movie and TV requests, personal request tracking and a faster dashboard to production.
 
 <img src="static/mycouch-github.png" alt="MyCouch couch mascot" width="180">
 
 **Your media. Your history. What's next?**
 
-MyCouch is a self-hosted companion for exploring and understanding a Plex media library. It combines library analysis, viewing activity, discovery/search, personal play history, cleanup review, Radarr/Sonarr matching, Tautulli activity and optional Discord integration.
+MyCouch is a self-hosted companion for exploring and understanding a Plex media library. It combines library analysis, viewing activity, discovery/search, personal play history, cleanup review, Radarr/Sonarr matching, Tautulli activity, optional Seerr discovery and requests, and optional Discord integration.
 
 > MyCouch is an independent project and is not affiliated with Plex, Tautulli, Radarr, Sonarr, Discord, Emby or Jellyfin.
 
-## Current release — v3.0.0
+## Current release — v3.1.1
+
+### v3.1.1 — Discovery & Production Requests
+
+- Faster dashboard with independently loaded activity, statistics and discovery sections.
+- Unified Plex and Seerr search, trending discovery and availability indicators.
+- Request movies, TV shows and individual seasons through Seerr.
+- Personal request history with artwork, availability status and pagination.
+- Requests use the signed-in Plex user's matched Seerr account rather than the administrator API key for submission.
+- Independent administrator switches for movie and TV requests, disabled by default on new installations.
+- Updated in-app changelog.
+
+**Setup:** Configure the Seerr connection in administrator Settings, verify account matching, and enable the desired request types. Users must have access to the configured Plex server and a matching Seerr account. Seerr remains responsible for request permissions and approval policies.
+
+**Upgrade note:** Back up application data before upgrading. Production upgrades remain manual. Movie and TV submissions and separate account histories have been tested on the production installation with automatic approval and unlimited requests; restricted quota and manual approval scenarios remain to be tested.
+
+[View the v3.1.1 release](https://github.com/MyCouchApp/MyCouch/releases/tag/v3.1.1)
+
+## Previous releases
 
 ### v3.0.0 — Development & Release Management
 
@@ -28,7 +46,6 @@ MyCouch is a self-hosted companion for exploring and understanding a Plex media 
 
 [View the v3.0.0 release](https://github.com/MyCouchApp/MyCouch/releases/tag/v3.0.0)
 
-## Previous releases
 
 ### v2.9.21 — Automatic Plex Backup Management
 
