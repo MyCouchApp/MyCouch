@@ -37,6 +37,7 @@
       <div class="mc-nav-section"><span>Discover</span></div>
       <a class="mc-nav-link {% if request.path.startswith('/smart-search') %}active{% endif %}" href="/smart-search">Smart Search</a>
       <a class="mc-nav-link {% if request.path.startswith('/tonight') %}active{% endif %}" href="/tonight">Tonight on MyCouch</a>
+      <a class="mc-nav-link {% if request.path.startswith('/requests') %}active{% endif %}" href="/requests">Requests</a>
       <a class="mc-nav-link {% if request.path.startswith('/my-playlist') %}active{% endif %}" href="/my-playlist">My Playlists</a>
       {% if is_admin() %}<a class="mc-nav-link {% if request.path.startswith('/leaving-soon') %}active{% endif %}" href="/leaving-soon">Leaving Soon</a>{% endif %}
 
