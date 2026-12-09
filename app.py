@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.5'
+APP_VERSION='3.1.0-dev.6'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -2683,21 +2683,34 @@ def services_status_api():
 
 @app.route('/')
 def dashboard():
-    if not has_plex_access():
-        return render_template('landing.html')
     started=time.perf_counter()
-    if not cache_ready(): return render_template('no_cache.html',db=get_db_path())
-    summary=_dashboard_library_summary()
+    timings=[]
+    def timed(label, fn):
+        t=time.perf_counter()
+        try:
+            return fn()
+        finally:
+            timings.append((label,(time.perf_counter()-t)*1000))
+    if not timed('access',has_plex_access):
+        return render_template('landing.html')
+    if not timed('cache_ready',cache_ready): return render_template('no_cache.html',db=get_db_path())
+    summary=timed('summary',_dashboard_library_summary)
     try: days=int(request.args.get('activity_days','30'))
     except ValueError: days=30
     days=days if days in (0,7,30,90,365) else 30
-    stats_started=time.perf_counter()
-    stats=tautulli_dashboard_stats(days) if setting('tautulli_authoritative','0')=='1' else None
-    stats_ms=(time.perf_counter()-stats_started)*1000
-    response=render_template('dashboard.html',summary=summary,user_count=_dashboard_user_count(),recently_added=_dashboard_recently_added(),recently_watched=_dashboard_recently_watched(),review_count=len(review_ids('movie'))+len(review_ids('tv')),cache=cache_meta(),stats=stats,tautulli_last_sync=setting('tautulli_last_sync','Never'))
-    total_ms=(time.perf_counter()-started)*1000
-    if total_ms>=250: print(f'[dashboard] rendered in {total_ms:.0f} ms (Tautulli stats {stats_ms:.0f} ms)')
-    return response
+    stats=timed('stats',lambda: tautulli_dashboard_stats(days) if setting('tautulli_authoritative','0')=='1' else None)
+    user_count=timed('users',_dashboard_user_count)
+    recently_added=timed('added',_dashboard_recently_added)
+    recently_watched=timed('watched',_dashboard_recently_watched)
+    review_count=timed('reviews',lambda: len(review_ids('movie'))+len(review_ids('tv')))
+    cache=timed('cache_meta',cache_meta)
+    last_sync=timed('last_sync',lambda: setting('tautulli_last_sync','Never'))
+    html=timed('template',lambda: render_template('dashboard.html',summary=summary,user_count=user_count,recently_added=recently_added,recently_watched=recently_watched,review_count=review_count,cache=cache,stats=stats,tautulli_last_sync=last_sync))
+    timings.append(('total',(time.perf_counter()-started)*1000))
+    timing_header=', '.join(f'{label};dur={ms:.1f}' for label,ms in timings)
+    print(f'[dashboard] {timing_header}',flush=True)
+    return html, 200, {'Server-Timing':timing_header}
+
 
 @app.route('/cleanup')
 def cleanup():
