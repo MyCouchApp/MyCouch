@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.7.1'
+APP_VERSION='3.1.0-dev.8'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -2402,24 +2402,40 @@ def smart_search_history_clear():
 
 @app.get('/smart-search/poster/<int:item_id>')
 def smart_search_poster(item_id):
-    poster=_plex_poster(item_id)
-    # A stale detail URL or old dashboard markup may still ask for a historical
-    # ratingKey. If Plex 404s it, use the saved Tautulli identity to resolve the
-    # current Plex item and retry before falling back to Poster unavailable.
-    if not poster and cache_ready():
-        c=config()
-        try:
-            identities=[dict(r) for r in c.execute('select kind,item_id,title,year,current_item_id from tautulli_media_identity where item_id=?',(item_id,)).fetchall()]
-        finally: c.close()
-        for ident in identities:
-            resolved=_resolve_tautulli_item(ident['kind'],item_id,identities={(ident['kind'],item_id):ident})
-            if resolved and int(resolved['current_id']) != int(item_id):
-                poster=_plex_poster(resolved['current_id'])
-                if poster: break
+    # Only fixed sizes are accepted; never proxy a browser-supplied URL.
+    width=684 if request.args.get('size')=='detail' else 342
+    base=setting('plex_url','http://localhost:32400').rstrip('/')
+    token=_plex_token()
+    if not token: abort(404)
+    def resized(current_id):
+        art=requests.get(base+'/photo/:/transcode',params={
+            'url':f'/library/metadata/{current_id}/thumb',
+            'width':width,'height':width*3//2,'minSize':1,'upscale':0
+        },headers={'X-Plex-Token':token,'Accept':'image/*'},timeout=10,allow_redirects=False)
+        ctype=(art.headers.get('Content-Type') or '').split(';',1)[0].lower()
+        if not art.ok or not art.content or ctype not in ('image/jpeg','image/png','image/webp','image/gif'):
+            return None
+        return art.content,ctype
+    try:
+        poster=resized(item_id)
+        if not poster and cache_ready():
+            c=config()
+            try:
+                identities=[dict(row) for row in c.execute('select kind,item_id,title,year,current_item_id from tautulli_media_identity where item_id=?',(item_id,))]
+            finally: c.close()
+            for ident in identities:
+                resolved=_resolve_tautulli_item(ident['kind'],item_id,identities={(ident['kind'],item_id):ident},local_only=True)
+                if resolved and int(resolved['current_id'])!=item_id:
+                    poster=resized(int(resolved['current_id']))
+                    if poster: break
+    except requests.RequestException:
+        abort(404)
     if not poster: abort(404)
-    resp=Response(poster[0],mimetype=poster[1].split(';',1)[0])
+    resp=Response(poster[0],mimetype=poster[1])
     resp.headers['Cache-Control']='private, max-age=86400'
+    resp.headers['Vary']='Cookie'
     return resp
+
 
 def _dashboard_library_summary():
     """Cheap aggregate queries for the dashboard; avoid hydrating every movie/show."""
