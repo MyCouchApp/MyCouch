@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.12'
+APP_VERSION='3.1.0-dev.13'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -328,7 +328,7 @@ app.jinja_env.filters['timestamp_date']=lambda v: datetime.fromtimestamp(int(v))
 app.jinja_env.filters['timestamp_datetime']=lambda v: datetime.fromtimestamp(int(v)).strftime('%d %b %Y %H:%M:%S') if v else '—'
 
 # Endpoints that expose library/history data require a verified Plex account.
-PLEX_ENDPOINTS={'seerr_movie_request','seerr_verify_session','seerr_account','dashboard_section','request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
+PLEX_ENDPOINTS={'seerr_my_requests','seerr_movie_request','seerr_verify_session','seerr_account','dashboard_section','request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
 # These are reachable before Plex authorization. Dashboard renders only the landing page while signed out.
 ANON_ENDPOINTS={'dashboard','setup_admin','login','logout','static','service_worker','robots_txt','plex_signin','plex_callback','plex_mobile_callback','plex_mobile_finalize','plex_logout'}
 
@@ -3076,7 +3076,7 @@ def _seerr_url(value):
     return value
 
 def _seerr_get(endpoint, params=None):
-    if endpoint not in ('auth/me','discover/trending','search','user') and not re.fullmatch(r'(?:(movie|tv)/[1-9][0-9]{0,9}|user/[1-9][0-9]{0,9}/quota)',endpoint):
+    if endpoint not in ('auth/me','discover/trending','search','user','request') and not re.fullmatch(r'(?:(movie|tv)/[1-9][0-9]{0,9}|user/[1-9][0-9]{0,9}/quota)',endpoint):
         raise ValueError('Unsupported discovery endpoint.')
     base=_seerr_url(setting('seerr_url',''))
     key=setting('seerr_api_key','')
@@ -3187,12 +3187,28 @@ def seerr_movie_toggle():
 
 _MOVIE_REQUEST_LOCK=threading.Lock()
 
-@app.post('/api/seerr/request/movie/<int:media_id>')
-def seerr_movie_request(media_id):
+def _tv_requests_enabled():
+    return bool(_DEV_BUILD and setting('seerr_tv_requests','0')=='1')
+
+@app.post('/seerr/tv-requests')
+def seerr_tv_toggle():
+    if not is_admin() or not _DEV_BUILD: abort(403)
+    set_setting('seerr_tv_requests','1' if request.form.get('enabled')=='1' else '0')
+    return redirect(url_for('settings'))
+
+@app.post('/api/seerr/request/<kind>/<int:media_id>')
+def seerr_movie_request(kind,media_id):
     if not has_plex_access(): abort(403)
     def result(state,code=200,**fields):
         return jsonify(state=state,**fields),code,{'Cache-Control':'private, no-store'}
-    if not _movie_requests_enabled(): return result('disabled',403)
+    if kind not in ('movie','tv'): return result('invalid',400)
+    enabled=_movie_requests_enabled if kind=='movie' else _tv_requests_enabled
+    if not enabled(): return result('disabled',403)
+    seasons=[]
+    if kind=='tv':
+        values=request.form.getlist('season')
+        if not values or len(values)>100 or any(not re.fullmatch(r'[1-9][0-9]{0,3}',v) for v in values): return result('invalid_seasons',400)
+        seasons=sorted(set(map(int,values)))
     if not 0<media_id<10000000000 or request.form.get('confirm')!='1': return result('invalid',400)
     profile=plex_user()
     plex_id=str(profile.get('id') or '')
@@ -3220,13 +3236,22 @@ def seerr_movie_request(media_id):
                 identity=me.json()
                 permissions=identity.get('permissions')
                 if identity.get('id')!=user['id'] or str(identity.get('plexId') or plex_id)!=plex_id or type(permissions) is not int or permissions<0 or permissions!=user.get('permissions'): return result('identity_mismatch',403)
-                movie=client.get(base+'/api/v1/movie/'+str(media_id),timeout=(3,10),allow_redirects=False)
+                movie=client.get(base+'/api/v1/'+kind+'/'+str(media_id),timeout=(3,10),allow_redirects=False)
                 if movie.status_code!=200: return result('unavailable',502)
-                info=movie.json().get('mediaInfo') or {}
-                if info.get('status',1)!=1 or info.get('requests'): return result('already_requested_or_available',409)
-                if not _movie_requests_enabled() or _seerr_url(setting('seerr_url',''))!=base: return result('disabled',403)
+                raw=movie.json()
+                info=raw.get('mediaInfo') or {}
+                payload={'mediaType':kind,'mediaId':media_id,'is4k':False}
+                if kind=='movie':
+                    if info.get('status',1)!=1 or info.get('requests'): return result('already_requested_or_available',409)
+                else:
+                    statuses={x.get('seasonNumber'):x.get('status') for x in info.get('seasons') or []}
+                    pending={x.get('seasonNumber') for req in info.get('requests') or [] if req.get('status') in (1,2) for x in req.get('seasons') or []}
+                    allowed={x.get('seasonNumber') for x in raw.get('seasons') or [] if statuses.get(x.get('seasonNumber'),1 if info.get('status',1)==1 else None)==1 and x.get('seasonNumber') not in pending}
+                    if not set(seasons)<=allowed: return result('seasons_no_longer_available',409)
+                    payload['seasons']=seasons
+                if not enabled() or _seerr_url(setting('seerr_url',''))!=base: return result('disabled',403)
                 attempted=True
-                response=client.post(base+'/api/v1/request',json={'mediaType':'movie','mediaId':media_id,'is4k':False},timeout=(3,20),allow_redirects=False)
+                response=client.post(base+'/api/v1/request',json=payload,timeout=(3,20),allow_redirects=False)
                 if response.status_code in (200,201):
                     data=response.json()
                     return result('submitted',request_status=data.get('status'))
@@ -3241,7 +3266,28 @@ def seerr_movie_request(media_id):
     finally:
         _MOVIE_REQUEST_LOCK.release()
 
-app.jinja_env.globals.update(movie_requests_enabled=_movie_requests_enabled)
+app.jinja_env.globals.update(movie_requests_enabled=_movie_requests_enabled,tv_requests_enabled=_tv_requests_enabled)
+
+@app.get('/api/seerr/my-requests')
+def seerr_my_requests():
+    if not has_plex_access(): abort(403)
+    try:
+        plex_id=str(plex_user().get('id') or '')
+        if not re.fullmatch(r'[1-9][0-9]{0,19}',plex_id): abort(403)
+        user=_seerr_matched_user(plex_id)
+        if user is None: return jsonify(state='unverified'),403
+        data=_seerr_get('request',{'take':50,'skip':0,'requestedBy':user['id'],'sort':'added','filter':'all'})
+        rows=[]
+        for item in data['results']:
+            if (item.get('requestedBy') or {}).get('id')!=user['id']: continue
+            media=item.get('media') or {}
+            kind=media.get('mediaType')
+            mid=media.get('tmdbId')
+            if kind not in ('movie','tv') or type(mid) is not int or not 0<mid<10000000000: continue
+            rows.append(dict(kind=kind,id=mid,status=item.get('status'),media_status=media.get('status'),created=item.get('createdAt'),seasons=[x.get('seasonNumber') for x in item.get('seasons') or [] if type(x.get('seasonNumber')) is int]))
+        return jsonify(state='matched',requests=rows),200,{'Cache-Control':'private, no-store'}
+    except Exception:
+        return jsonify(state='unavailable'),502
 
 @app.post('/seerr/save')
 def seerr_save():
@@ -3257,7 +3303,7 @@ def seerr_save():
         c=config()
         try:
             values=[('seerr_url',base),('seerr_region',region)]
-            if base!=setting('seerr_url','') or key: values.append(('seerr_movie_requests','0'))
+            if base!=setting('seerr_url','') or key: values.extend([('seerr_movie_requests','0'),('seerr_tv_requests','0')])
             if key: values.append(('seerr_api_key',key))
             c.executemany('insert or replace into settings(key,value) values(?,?)',values)
             c.commit()
