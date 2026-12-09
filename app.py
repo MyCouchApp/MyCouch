@@ -3116,7 +3116,7 @@ def seerr_discovery():
                 if kind not in ('movie','tv'): continue
                 entry={k:item.get(k) for k in ('id','mediaType','title','name','posterPath','releaseDate','firstAirDate','overview')}
                 info=item.get('mediaInfo') or {}
-                entry['availability']={2:'Pending request',3:'Processing',4:'Partially available',5:'Available in Seerr'}.get(info.get('status'),'Not confirmed')
+                entry['availability']={2:'Pending request',3:'Processing',4:'Partially available on Plex',5:'Available on Plex'}.get(info.get('status'),'Not confirmed')
                 results.append(entry)
         except Exception as e:
             unavailable=True
