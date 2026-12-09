@@ -1,6 +1,7 @@
 import os, sqlite3, csv, io, shutil, tempfile, time, threading, json, urllib.request, urllib.error, secrets, re, math, mimetypes, base64, xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlencode, quote
+from flask import has_request_context as flask_has_request_context
 from flask import Flask, render_template, request, redirect, url_for, Response, abort, flash, session, g, send_from_directory, jsonify
 import requests
 
@@ -26,7 +27,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.14'
+APP_VERSION='3.1.0-dev.15'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -208,7 +209,11 @@ def source_conn(path=None):
     return c
 
 def setting(key, default=''):
+    started=time.perf_counter()
     c=config(); r=c.execute('select value from settings where key=?',(key,)).fetchone(); c.close()
+    if flask_has_request_context() and hasattr(g,'requests_timing'):
+        g.requests_timing['settings']+= (time.perf_counter()-started)*1000
+        g.requests_timing['settings_count']+=1
     return r['value'] if r and r['value'] is not None else default
 
 def set_setting(key,value):
@@ -334,6 +339,7 @@ ANON_ENDPOINTS={'dashboard','setup_admin','login','logout','static','service_wor
 
 @app.after_request
 def security_headers(response):
+    started=time.perf_counter()
     response.headers.setdefault('X-Content-Type-Options','nosniff')
     response.headers.setdefault('X-Frame-Options','SAMEORIGIN')
     response.headers.setdefault('Referrer-Policy','same-origin')
@@ -341,6 +347,11 @@ def security_headers(response):
     response.headers.setdefault('X-Robots-Tag','noindex, nofollow, noarchive, nosnippet')
     if has_plex_access() or is_admin():
         response.headers.setdefault('Cache-Control','private, no-store')
+    if hasattr(g,'requests_timing') and response.status_code==200 and has_plex_access():
+        timings=g.requests_timing
+        timings['headers']=(time.perf_counter()-started)*1000
+        timings['total']=(time.perf_counter()-g.requests_started)*1000
+        response.headers['Server-Timing']=', '.join(f'{key};dur={value:.1f}' for key,value in timings.items() if key!='settings_count')+f", settings_calls;desc=\"{timings['settings_count']}\""
     return response
 
 @app.get('/robots.txt')
@@ -444,6 +455,9 @@ def dev_update_install():
 
 @app.before_request
 def security_gate():
+    if _DEV_BUILD and request.endpoint=='request_page':
+        g.requests_started=time.perf_counter()
+        g.requests_timing={'settings':0.0,'settings_count':0}
     if request.endpoint == 'dev_health':
         return None
     g.is_admin=is_admin()
@@ -3355,8 +3369,16 @@ def seerr_test():
 
 @app.get('/requests')
 def request_page():
+    started=time.perf_counter()
+    if hasattr(g,'requests_timing'):
+        g.requests_timing['gate']=(started-g.requests_started)*1000
     if not has_plex_access(): abort(403)
-    return render_template('requests.html', detail=None)
+    checked=time.perf_counter()
+    html=render_template('requests.html', detail=None)
+    if hasattr(g,'requests_timing'):
+        g.requests_timing['access']=(checked-started)*1000
+        g.requests_timing['template']=(time.perf_counter()-checked)*1000
+    return html
 
 @app.get('/requests/<kind>/<int:media_id>')
 def request_detail(kind,media_id):
