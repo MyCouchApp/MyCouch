@@ -2,6 +2,19 @@
 <h1>Requests</h1>
 <p class="muted">Discover movies and TV shows to add to your Plex library.</p>
 <div class="alert alert-info">Development preview — no requests or downloads will be submitted.</div>
+<form id="verifySeerrSession" class="mb-3">
+<input type="hidden" name="_csrf" value="{{csrf_token()}}">
+<p class="small muted">Verify your existing Plex sign-in with the configured Seerr server. This sends your Plex login token to that server, which may refresh your Seerr account profile. Only continue if you trust the server and its network connection.</p>
+<button class="btn btn-outline-primary" type="submit">Verify secure request sign-in</button>
+<p id="verifySeerrResult" role="status" class="mt-2"></p>
+</form>
+<script>
+document.getElementById('verifySeerrSession').addEventListener('submit',async function(e){
+ e.preventDefault();const button=this.querySelector('button'),out=document.getElementById('verifySeerrResult');button.disabled=true;out.textContent='Verifying sign-in…';
+ try{const r=await fetch('/api/seerr/verify-session',{method:'POST',body:new FormData(this),cache:'no-store',redirect:'error'});if(!r.ok)throw Error();const d=await r.json();out.textContent=d.state==='verified'?'Sign-in verified. Permission flags: '+d.permissions+'. No request submitted.':d.state==='sign_in_again'?'Please sign out of Plex and sign in again.':'Verification unsuccessful: '+d.state;}
+ catch(e){out.textContent='Verification unavailable.';}finally{button.disabled=false;}
+});
+</script>
 <p id="seerrAccountStatus" role="status" class="muted">Checking your request account…</p>
 <script>
 (async function(){
