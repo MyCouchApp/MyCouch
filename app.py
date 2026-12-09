@@ -3121,6 +3121,33 @@ def seerr_discovery():
         except Exception as e:
             unavailable=True
             print('[seerr] '+('search' if q else 'trending')+' failed: '+(str(e) if isinstance(e,RuntimeError) else type(e).__name__),flush=True)
+    if q:
+        # Conservative fallback: match only unique title/year/type combinations.
+        def identity(item):
+            title=item.get('title') or item.get('name') or ''
+            year=str(item.get('year') or item.get('releaseDate') or item.get('firstAirDate') or '')[:4]
+            return (item.get('mediaType'),title.strip().casefold(),year) if title and year.isdigit() and year!='0000' else None
+        def release(item):
+            date=item.get('releaseDate') or item.get('firstAirDate') or ''
+            return date if re.fullmatch(r'\d{4}-\d{2}-\d{2}',date) else str(item.get('year') or '0000').zfill(4)+'-00-00'
+        matches={}
+        for item in local:
+            key=identity(item)
+            if key: matches.setdefault(key,[]).append(item)
+        counts={}
+        for item in results:
+            key=identity(item)
+            if key: counts[key]=counts.get(key,0)+1
+        remaining=[]
+        for item in results:
+            key=identity(item)
+            if key and len(matches.get(key,[]))==1 and counts[key]==1:
+                match=matches[key][0]
+                for field in ('releaseDate','firstAirDate'):
+                    match[field]=item.get(field)
+            else: remaining.append(item)
+        local.sort(key=release,reverse=True)
+        results=sorted(remaining,key=release,reverse=True)
     response=jsonify(local=local,results=results,configured=configured,unavailable=unavailable)
     response.headers['Cache-Control']='private, no-store'
     return response
