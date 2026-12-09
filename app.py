@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.6'
+APP_VERSION='3.1.0-dev.7'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -328,7 +328,7 @@ app.jinja_env.filters['timestamp_date']=lambda v: datetime.fromtimestamp(int(v))
 app.jinja_env.filters['timestamp_datetime']=lambda v: datetime.fromtimestamp(int(v)).strftime('%d %b %Y %H:%M:%S') if v else '—'
 
 # Endpoints that expose library/history data require a verified Plex account.
-PLEX_ENDPOINTS={'request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
+PLEX_ENDPOINTS={'dashboard_section','request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
 # These are reachable before Plex authorization. Dashboard renders only the landing page while signed out.
 ANON_ENDPOINTS={'dashboard','setup_admin','login','logout','static','service_worker','robots_txt','plex_signin','plex_callback','plex_mobile_callback','plex_mobile_finalize','plex_logout'}
 
@@ -816,10 +816,8 @@ def tautulli_worker(full=False):
 
 def tautulli_dashboard_stats(days=30):
     c=config(); cutoff=0 if int(days)==0 else int(time.time()-int(days)*86400)
-    total=c.execute('select count(*) n,coalesce(sum(duration),0) d from tautulli_history where watched_at>=?',(cutoff,)).fetchone()
-    users=c.execute("select count(distinct user) n from tautulli_history where watched_at>=? and user<>''",(cutoff,)).fetchone()['n']
-    movies=c.execute("select count(*) n from tautulli_history where watched_at>=? and kind='movie'",(cutoff,)).fetchone()['n']
-    tvplays=c.execute("select count(*) n from tautulli_history where watched_at>=? and kind='tv'",(cutoff,)).fetchone()['n']
+    total=c.execute("select count(*) n,coalesce(sum(duration),0) d,count(distinct nullif(user,'')) users,count(case when kind='movie' then 1 end) movies,count(case when kind='tv' then 1 end) tvplays from tautulli_history where watched_at>=?",(cutoff,)).fetchone()
+    users,movies,tvplays=total['users'],total['movies'],total['tvplays']
     pm=[dict(r) for r in c.execute("select item_id,count(*) plays,count(distinct user) viewers,coalesce(sum(duration),0) duration,max(watched_at) last_watched from tautulli_history where watched_at>=? and kind='movie' group by item_id order by viewers desc,plays desc limit 10",(cutoff,))]
     pt=[dict(r) for r in c.execute("select item_id,count(*) plays,count(distinct user) viewers,coalesce(sum(duration),0) duration,max(watched_at) last_watched from tautulli_history where watched_at>=? and kind='tv' group by item_id order by viewers desc,plays desc limit 10",(cutoff,))]
     identities={(r['kind'],r['item_id']):dict(r) for r in c.execute('select kind,item_id,title,year,current_item_id from tautulli_media_identity')}
@@ -2684,32 +2682,38 @@ def services_status_api():
 @app.route('/')
 def dashboard():
     started=time.perf_counter()
-    timings=[]
-    def timed(label, fn):
-        t=time.perf_counter()
-        try:
-            return fn()
-        finally:
-            timings.append((label,(time.perf_counter()-t)*1000))
-    if not timed('access',has_plex_access):
-        return render_template('landing.html')
-    if not timed('cache_ready',cache_ready): return render_template('no_cache.html',db=get_db_path())
-    summary=timed('summary',_dashboard_library_summary)
-    try: days=int(request.args.get('activity_days','30'))
-    except ValueError: days=30
-    days=days if days in (0,7,30,90,365) else 30
-    stats=timed('stats',lambda: tautulli_dashboard_stats(days) if setting('tautulli_authoritative','0')=='1' else None)
-    user_count=timed('users',_dashboard_user_count)
-    recently_added=timed('added',_dashboard_recently_added)
-    recently_watched=timed('watched',_dashboard_recently_watched)
-    review_count=timed('reviews',lambda: len(review_ids('movie'))+len(review_ids('tv')))
-    cache=timed('cache_meta',cache_meta)
-    last_sync=timed('last_sync',lambda: setting('tautulli_last_sync','Never'))
-    html=timed('template',lambda: render_template('dashboard.html',summary=summary,user_count=user_count,recently_added=recently_added,recently_watched=recently_watched,review_count=review_count,cache=cache,stats=stats,tautulli_last_sync=last_sync))
-    timings.append(('total',(time.perf_counter()-started)*1000))
-    timing_header=', '.join(f'{label};dur={ms:.1f}' for label,ms in timings)
-    print(f'[dashboard] {timing_header}',flush=True)
-    return html, 200, {'Server-Timing':timing_header}
+    if not has_plex_access(): return render_template('landing.html')
+    if not cache_ready(): return render_template('no_cache.html',db=get_db_path())
+    html=render_template('dashboard.html',review_count=len(review_ids('movie'))+len(review_ids('tv')),cache=cache_meta())
+    return html,200,{'Server-Timing':f'total;dur={(time.perf_counter()-started)*1000:.1f}'}
+
+_DASHBOARD_STATS_CACHE={}
+_DASHBOARD_STATS_LOCK=threading.Lock()
+
+@app.get('/api/dashboard/<section>')
+def dashboard_section():
+    if not has_plex_access(): abort(403)
+    if not cache_ready(): abort(503)
+    started=time.perf_counter()
+    if section=='added':
+        html=render_template('dashboard_added.html',recently_added=_dashboard_recently_added())
+    elif section=='watched':
+        html=render_template('dashboard_watched.html',recently_watched=_dashboard_recently_watched())
+    elif section=='stats':
+        try: days=int(request.args.get('activity_days','30'))
+        except ValueError: days=30
+        days=days if days in (0,7,30,90,365) else 30
+        stats=None
+        if setting('tautulli_authoritative','0')=='1':
+            with _DASHBOARD_STATS_LOCK:
+                entry=_DASHBOARD_STATS_CACHE.get(days)
+                if entry is None or time.monotonic()-entry[0]>=300:
+                    entry=(time.monotonic(),tautulli_dashboard_stats(days))
+                    _DASHBOARD_STATS_CACHE[days]=entry
+                stats=entry[1]
+        html=render_template('dashboard_stats.html',stats=stats,tautulli_last_sync=setting('tautulli_last_sync','Never'))
+    else: abort(404)
+    return html,200,{'Server-Timing':f'{section};dur={(time.perf_counter()-started)*1000:.1f}','Cache-Control':'private, no-store'}
 
 
 @app.route('/cleanup')
