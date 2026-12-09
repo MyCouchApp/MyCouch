@@ -1,0 +1,44 @@
+{% extends 'base.html' %}{% block content %}
+<h1>Requests</h1>
+<p class="muted">Discover movies and TV shows to add to your Plex library.</p>
+<div class="alert alert-info">Development preview — no requests or downloads will be submitted.</div>
+{% if error %}<p class="text-danger">{{error}}</p>{% endif %}
+{% if detail %}
+<section class="panel mb-4">
+<h2>{{detail.title or detail.name}}</h2>
+<p>{{detail.releaseDate or detail.firstAirDate or ''}}</p>
+<p>{{detail.overview or 'No synopsis available.'}}</p>
+{% if detail.status in [2,3,5] %}<p>This title is already requested, processing or available.</p>{% else %}
+<form id="requestPreview">
+{% if detail.kind=='tv' %}
+<h4>Select seasons</h4>
+{% for season in detail.seasons %}<label class="d-block mb-2"><input type="checkbox" name="season" value="{{season.number}}"> {{season.name or ('Season ' ~ season.number)}}</label>{% else %}<p>No seasons available.</p>{% endfor %}
+{% endif %}
+<button type="submit" class="btn btn-primary">Preview request</button>
+</form>
+<p id="previewResult" role="status" class="mt-3"></p>
+<script>
+document.getElementById('requestPreview').addEventListener('submit',function(e){
+e.preventDefault();
+const seasons=Array.from(this.querySelectorAll('input:checked')).map(x=>x.value);
+const tv={{(detail.kind=='tv')|tojson}};
+document.getElementById('previewResult').textContent=tv&&!seasons.length?'Select at least one season.':'Simulated request confirmed'+(tv?' for seasons '+seasons.join(', '):'')+'. Nothing was sent to Seerr.';
+});
+</script>
+{% endif %}
+</section>
+{% endif %}
+<section class="panel"><h3>Find something to request</h3>
+<form id="requestSearch" class="input-group mb-3"><input id="requestQuery" class="form-control" maxlength="200" required placeholder="Movie or TV title"><button class="btn btn-primary">Search</button></form>
+<p id="requestStatus" role="status"></p><div id="requestResults" class="poster-grid"></div></section>
+<script>
+document.getElementById('requestSearch').addEventListener('submit',async function(e){
+e.preventDefault();const status=document.getElementById('requestStatus'), grid=document.getElementById('requestResults');grid.replaceChildren();status.textContent='Searching…';
+try{const r=await fetch('/api/seerr/discovery?'+new URLSearchParams({q:document.getElementById('requestQuery').value}),{cache:'no-store'});if(!r.ok)throw Error();const data=await r.json();
+for(const item of data.results){if(!Number.isInteger(item.id))continue;const a=document.createElement('a');a.className='poster-card';a.href='/requests/'+item.mediaType+'/'+item.id;const name=document.createElement('strong');name.textContent=item.title||item.name;const meta=document.createElement('small');meta.className='d-block';meta.textContent=item.availability; a.append(name,meta);grid.append(a);}
+status.textContent=data.unavailable?'Discovery unavailable.':grid.children.length?'':'No external matches found.';
+}catch(e){status.textContent='Search unavailable.';}
+});
+</script>
+<section class="panel mt-4"><h3>My Requests</h3><p class="muted">Request history will be enabled after secure user mapping is verified.</p></section>
+{% endblock %}
