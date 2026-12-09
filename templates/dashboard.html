@@ -23,7 +23,7 @@
   <p id="discoveryStatus" role="status" class="muted">Loading discovery…</p>
   <div id="discoveryLocal" hidden><h4>In your Plex library</h4><div class="poster-grid mb-3"></div></div>
   <div id="discoveryExternal" hidden><h4 id="discoveryHeading">Trending movies &amp; TV</h4><div class="poster-grid"></div></div>
-  <p class="small muted mt-3">Discovery metadata and images from TMDB via Seerr. Seerr availability is server-wide; requests are not enabled.</p>
+  <p class="small muted mt-3">Discovery metadata and images from TMDB via Seerr. Availability is server-wide and reported by Seerr; requests are not enabled.</p>
 </section>
 <script>
 (function(){
@@ -42,7 +42,7 @@
     frame.append(fallback);el.append(frame);
     const name=document.createElement('strong');name.textContent=title;el.append(name);
     const meta=document.createElement('small');meta.className='d-block';meta.textContent=[item.mediaType==='movie'?'Movie':'TV',isLocal?item.year:(item.releaseDate||item.firstAirDate||'').slice(0,4)].filter(Boolean).join(' · ');el.append(meta);
-    const label=document.createElement('small');label.className='d-block mt-1';label.textContent=isLocal?'In Plex library':item.availability;el.append(label);
+    const label=document.createElement('small');label.className='d-block mt-1';label.textContent=isLocal?'Available on Plex':item.availability;el.append(label);
     return el;
   }
   async function load(q){
