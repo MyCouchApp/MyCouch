@@ -52,10 +52,10 @@
       const response=await fetch('/api/seerr/discovery?'+new URLSearchParams({q}),{signal:current.signal,cache:'no-store'});
       if(!response.ok)throw Error('Discovery unavailable');
       const data=await response.json();if(current!==controller)return;
-      local.querySelector('.poster-grid').replaceChildren(...data.local.map(x=>card(x,true)));
-      external.querySelector('.poster-grid').replaceChildren(...data.results.map(x=>card(x,false)));
-      local.hidden=!data.local.length;external.hidden=!data.results.length;
-      document.getElementById('discoveryHeading').textContent=q?'Seerr search results':'Trending movies & TV';
+      local.hidden=true;
+      external.querySelector('.poster-grid').replaceChildren(...data.local.map(x=>card(x,true)),...data.results.map(x=>card(x,false)));
+      external.hidden=!data.local.length&&!data.results.length;
+      document.getElementById('discoveryHeading').textContent=q?'Search Results':'Trending movies & TV';
       status.textContent=data.unavailable?'Seerr is unavailable. Plex search is still available.':!data.configured?'Search your Plex library. External discovery is not configured.':!data.local.length&&!data.results.length?'No matching titles found.':'';
     }catch(e){if(current===controller&&e.name!=='AbortError')status.textContent='Discovery unavailable. Try again.';}
   }
