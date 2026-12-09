@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.11'
+APP_VERSION='3.1.0-dev.12'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -328,7 +328,7 @@ app.jinja_env.filters['timestamp_date']=lambda v: datetime.fromtimestamp(int(v))
 app.jinja_env.filters['timestamp_datetime']=lambda v: datetime.fromtimestamp(int(v)).strftime('%d %b %Y %H:%M:%S') if v else '—'
 
 # Endpoints that expose library/history data require a verified Plex account.
-PLEX_ENDPOINTS={'seerr_verify_session','seerr_account','dashboard_section','request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
+PLEX_ENDPOINTS={'seerr_movie_request','seerr_verify_session','seerr_account','dashboard_section','request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
 # These are reachable before Plex authorization. Dashboard renders only the landing page while signed out.
 ANON_ENDPOINTS={'dashboard','setup_admin','login','logout','static','service_worker','robots_txt','plex_signin','plex_callback','plex_mobile_callback','plex_mobile_finalize','plex_logout'}
 
@@ -3176,6 +3176,73 @@ def seerr_verify_session():
     except Exception:
         return result('unavailable')
 
+def _movie_requests_enabled():
+    return bool(_DEV_BUILD and setting('seerr_movie_requests','0')=='1')
+
+@app.post('/seerr/movie-requests')
+def seerr_movie_toggle():
+    if not is_admin() or not _DEV_BUILD: abort(403)
+    set_setting('seerr_movie_requests','1' if request.form.get('enabled')=='1' else '0')
+    return redirect(url_for('settings'))
+
+_MOVIE_REQUEST_LOCK=threading.Lock()
+
+@app.post('/api/seerr/request/movie/<int:media_id>')
+def seerr_movie_request(media_id):
+    if not has_plex_access(): abort(403)
+    def result(state,code=200,**fields):
+        return jsonify(state=state,**fields),code,{'Cache-Control':'private, no-store'}
+    if not _movie_requests_enabled(): return result('disabled',403)
+    if not 0<media_id<10000000000 or request.form.get('confirm')!='1': return result('invalid',400)
+    profile=plex_user()
+    plex_id=str(profile.get('id') or '')
+    token=_plex_user_token(profile)
+    if not token or not re.fullmatch(r'[1-9][0-9]{0,19}',plex_id): return result('sign_in_again',403)
+    if not _MOVIE_REQUEST_LOCK.acquire(blocking=False): return result('busy',409)
+    attempted=False
+    try:
+        base=_seerr_url(setting('seerr_url',''))
+        with requests.Session() as check:
+            check.trust_env=False
+            p=check.get('https://plex.tv/api/v2/user',headers={'X-Plex-Token':token,'Accept':'application/json'},timeout=(3,10),allow_redirects=False)
+            if p.status_code!=200 or str(p.json().get('id') or '')!=plex_id: return result('sign_in_again',403)
+        allowed,_=_plex_account_has_server_access(token)
+        if not allowed: return result('access_denied',403)
+        user=_seerr_matched_user(plex_id)
+        if user is None: return result('unverified',403)
+        with requests.Session() as client:
+            client.trust_env=False
+            try:
+                login=client.post(base+'/api/v1/auth/plex',json={'authToken':token},timeout=(3,15),allow_redirects=False)
+                if login.status_code!=200 or login.json().get('id')!=user['id'] or not client.cookies: return result('authentication_failed',403)
+                me=client.get(base+'/api/v1/auth/me',timeout=(3,10),allow_redirects=False)
+                if me.status_code!=200: return result('authentication_failed',403)
+                identity=me.json()
+                permissions=identity.get('permissions')
+                if identity.get('id')!=user['id'] or str(identity.get('plexId') or plex_id)!=plex_id or type(permissions) is not int or permissions<0 or permissions!=user.get('permissions'): return result('identity_mismatch',403)
+                movie=client.get(base+'/api/v1/movie/'+str(media_id),timeout=(3,10),allow_redirects=False)
+                if movie.status_code!=200: return result('unavailable',502)
+                info=movie.json().get('mediaInfo') or {}
+                if info.get('status',1)!=1 or info.get('requests'): return result('already_requested_or_available',409)
+                if not _movie_requests_enabled() or _seerr_url(setting('seerr_url',''))!=base: return result('disabled',403)
+                attempted=True
+                response=client.post(base+'/api/v1/request',json={'mediaType':'movie','mediaId':media_id,'is4k':False},timeout=(3,20),allow_redirects=False)
+                if response.status_code in (200,201):
+                    data=response.json()
+                    return result('submitted',request_status=data.get('status'))
+                if response.status_code in (400,401,403,409,422,429): return result('rejected',409)
+                return result('outcome_unknown',502)
+            finally:
+                if client.cookies:
+                    try: client.post(base+'/api/v1/auth/logout',timeout=(3,5),allow_redirects=False)
+                    except requests.RequestException: pass
+    except Exception:
+        return result('outcome_unknown' if attempted else 'unavailable',502)
+    finally:
+        _MOVIE_REQUEST_LOCK.release()
+
+app.jinja_env.globals.update(movie_requests_enabled=_movie_requests_enabled)
+
 @app.post('/seerr/save')
 def seerr_save():
     if not is_admin(): abort(403)
@@ -3190,6 +3257,7 @@ def seerr_save():
         c=config()
         try:
             values=[('seerr_url',base),('seerr_region',region)]
+            if base!=setting('seerr_url','') or key: values.append(('seerr_movie_requests','0'))
             if key: values.append(('seerr_api_key',key))
             c.executemany('insert or replace into settings(key,value) values(?,?)',values)
             c.commit()
