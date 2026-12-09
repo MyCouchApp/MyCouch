@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.8'
+APP_VERSION='3.1.0-dev.9'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -328,7 +328,7 @@ app.jinja_env.filters['timestamp_date']=lambda v: datetime.fromtimestamp(int(v))
 app.jinja_env.filters['timestamp_datetime']=lambda v: datetime.fromtimestamp(int(v)).strftime('%d %b %Y %H:%M:%S') if v else '—'
 
 # Endpoints that expose library/history data require a verified Plex account.
-PLEX_ENDPOINTS={'dashboard_section','request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
+PLEX_ENDPOINTS={'seerr_account','dashboard_section','request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
 # These are reachable before Plex authorization. Dashboard renders only the landing page while signed out.
 ANON_ENDPOINTS={'dashboard','setup_admin','login','logout','static','service_worker','robots_txt','plex_signin','plex_callback','plex_mobile_callback','plex_mobile_finalize','plex_logout'}
 
@@ -3076,7 +3076,7 @@ def _seerr_url(value):
     return value
 
 def _seerr_get(endpoint, params=None):
-    if endpoint not in ('auth/me','discover/trending','search') and not re.fullmatch(r'(movie|tv)/[1-9][0-9]{0,9}',endpoint):
+    if endpoint not in ('auth/me','discover/trending','search','user') and not re.fullmatch(r'(?:(movie|tv)/[1-9][0-9]{0,9}|user/[1-9][0-9]{0,9}/quota)',endpoint):
         raise ValueError('Unsupported discovery endpoint.')
     base=_seerr_url(setting('seerr_url',''))
     key=setting('seerr_api_key','')
@@ -3090,6 +3090,44 @@ def _seerr_get(endpoint, params=None):
         if response.status_code != 200:
             raise RuntimeError('Seerr returned HTTP '+str(response.status_code))
         return response.json()
+
+@app.get('/api/seerr/account')
+def seerr_account():
+    if not has_plex_access(): abort(403)
+    # Match only immutable Plex account IDs. Never match names or email addresses.
+    plex_id=str(plex_user().get('id') or '')
+    if not re.fullmatch(r'[1-9][0-9]{0,19}',plex_id):
+        return jsonify(state='unverified')
+    try:
+        matches=[]
+        seen=set()
+        for skip in range(0,10000,100):
+            data=_seerr_get('user',{'take':100,'skip':skip})
+            rows=data.get('results')
+            if not isinstance(rows,list): raise ValueError('Unexpected user list')
+            for row in rows:
+                if not isinstance(row,dict): raise ValueError('Unexpected user')
+                uid=row.get('id')
+                if type(uid) is not int or uid<=0 or uid in seen: raise ValueError('Unexpected pagination')
+                seen.add(uid)
+                if str(row.get('plexId') or '')==plex_id: matches.append(row)
+            total=(data.get('pageInfo') or {}).get('results')
+            if type(total) is int and len(seen)>=total: break
+            if not rows: break
+        else: raise ValueError('User list limit exceeded')
+        if len(matches)!=1: return jsonify(state='unverified')
+        user=matches[0]
+        permissions=user.get('permissions')
+        if type(permissions) is not int or permissions<0: return jsonify(state='unverified')
+        quota=_seerr_get('user/'+str(user['id'])+'/quota')
+        safe={}
+        for kind in ('movie','tv'):
+            row=quota.get(kind)
+            if not isinstance(row,dict) or type(row.get('restricted')) is not bool: raise ValueError('Unexpected quota')
+            safe[kind]={k:row[k] for k in ('limit','used','remaining','days','restricted') if type(row.get(k)) in (int,bool)}
+        return jsonify(state='matched',permissions=permissions,quota=safe)
+    except Exception:
+        return jsonify(state='unavailable'),502
 
 @app.post('/seerr/save')
 def seerr_save():
