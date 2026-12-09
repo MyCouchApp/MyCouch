@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0'
+APP_VERSION='3.1.1'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -3177,22 +3177,22 @@ def seerr_verify_session():
         return result('unavailable')
 
 def _movie_requests_enabled():
-    return bool(_DEV_BUILD and setting('seerr_movie_requests','0')=='1')
+    return bool(setting('seerr_movie_requests','0')=='1')
 
 @app.post('/seerr/movie-requests')
 def seerr_movie_toggle():
-    if not is_admin() or not _DEV_BUILD: abort(403)
+    if not is_admin(): abort(403)
     set_setting('seerr_movie_requests','1' if request.form.get('enabled')=='1' else '0')
     return redirect(url_for('settings'))
 
 _MOVIE_REQUEST_LOCK=threading.Lock()
 
 def _tv_requests_enabled():
-    return bool(_DEV_BUILD and setting('seerr_tv_requests','0')=='1')
+    return bool(setting('seerr_tv_requests','0')=='1')
 
 @app.post('/seerr/tv-requests')
 def seerr_tv_toggle():
-    if not is_admin() or not _DEV_BUILD: abort(403)
+    if not is_admin(): abort(403)
     set_setting('seerr_tv_requests','1' if request.form.get('enabled')=='1' else '0')
     return redirect(url_for('settings'))
 
