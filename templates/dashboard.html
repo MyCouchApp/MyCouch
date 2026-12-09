@@ -37,7 +37,7 @@
     const frame=document.createElement('div'); frame.className='poster-frame';
     const img=document.createElement('img'); img.alt=''; img.loading='lazy'; img.referrerPolicy='no-referrer';
     const fallback=document.createElement('div'); fallback.className='poster-fallback'; fallback.textContent='Poster unavailable';
-    const path=isLocal?'/smart-search/poster/'+encodeURIComponent(item.item_id):(new RegExp('^/[A-Za-z0-9_.-]+?'https://image.tmdb.org/t/p/w342'+item.posterPath:'');
+    const path=isLocal?'/smart-search/poster/'+encodeURIComponent(item.item_id):(new RegExp('^/[A-Za-z0-9_.-]+$').test(item.posterPath||'')?'https://image.tmdb.org/t/p/w342'+item.posterPath:'');
     if(path){img.src=path; img.onerror=()=>{img.style.display='none';fallback.style.display='flex';};frame.append(img);}else{fallback.style.display='flex';}
     frame.append(fallback);el.append(frame);
     const name=document.createElement('strong');name.textContent=title;el.append(name);
