@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.2'
+APP_VERSION='3.1.0-dev.3'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -328,7 +328,7 @@ app.jinja_env.filters['timestamp_date']=lambda v: datetime.fromtimestamp(int(v))
 app.jinja_env.filters['timestamp_datetime']=lambda v: datetime.fromtimestamp(int(v)).strftime('%d %b %Y %H:%M:%S') if v else '—'
 
 # Endpoints that expose library/history data require a verified Plex account.
-PLEX_ENDPOINTS={'seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
+PLEX_ENDPOINTS={'request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
 # These are reachable before Plex authorization. Dashboard renders only the landing page while signed out.
 ANON_ENDPOINTS={'dashboard','setup_admin','login','logout','static','service_worker','robots_txt','plex_signin','plex_callback','plex_mobile_callback','plex_mobile_finalize','plex_logout'}
 
@@ -3043,7 +3043,7 @@ def _seerr_url(value):
     return value
 
 def _seerr_get(endpoint, params=None):
-    if endpoint not in ('auth/me','discover/trending','search'):
+    if endpoint not in ('auth/me','discover/trending','search') and not re.fullmatch(r'(movie|tv)/[1-9][0-9]{0,9}',endpoint):
         raise ValueError('Unsupported discovery endpoint.')
     base=_seerr_url(setting('seerr_url',''))
     key=setting('seerr_api_key','')
@@ -3091,6 +3091,28 @@ def seerr_test():
     except Exception:
         flash('Seerr connection failed. Check the saved URL, API key and server connectivity.','danger')
     return redirect(url_for('settings'))
+
+
+@app.get('/requests')
+def request_page():
+    if not has_plex_access(): abort(403)
+    return render_template('requests.html', detail=None)
+
+@app.get('/requests/<kind>/<int:media_id>')
+def request_detail(kind,media_id):
+    if not has_plex_access(): abort(403)
+    if kind not in ('movie','tv') or not 0<media_id<10000000000: abort(404)
+    try:
+        raw=_seerr_get(f'{kind}/{media_id}',{'language':'en'})
+        detail={k:raw.get(k) for k in ('title','name','overview','releaseDate','firstAirDate','posterPath','voteAverage')}
+        detail['kind']=kind
+        detail['id']=media_id
+        detail['status']=(raw.get('mediaInfo') or {}).get('status',1)
+        detail['seasons']=[{'number':x['seasonNumber'],'name':x.get('name')} for x in (raw.get('seasons') or []) if isinstance(x.get('seasonNumber'),int) and x['seasonNumber']>0]
+        return render_template('requests.html',detail=detail)
+    except Exception:
+        return render_template('requests.html',detail=None,error='Programme details unavailable. Please try again.'),502
+
 
 @app.get('/api/seerr/discovery')
 def seerr_discovery():
