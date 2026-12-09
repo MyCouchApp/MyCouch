@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.13'
+APP_VERSION='3.1.0-dev.14'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -328,7 +328,7 @@ app.jinja_env.filters['timestamp_date']=lambda v: datetime.fromtimestamp(int(v))
 app.jinja_env.filters['timestamp_datetime']=lambda v: datetime.fromtimestamp(int(v)).strftime('%d %b %Y %H:%M:%S') if v else '—'
 
 # Endpoints that expose library/history data require a verified Plex account.
-PLEX_ENDPOINTS={'seerr_my_requests','seerr_movie_request','seerr_verify_session','seerr_account','dashboard_section','request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
+PLEX_ENDPOINTS={'seerr_request_art','seerr_my_requests','seerr_movie_request','seerr_verify_session','seerr_account','dashboard_section','request_page','request_detail','seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
 # These are reachable before Plex authorization. Dashboard renders only the landing page while signed out.
 ANON_ENDPOINTS={'dashboard','setup_admin','login','logout','static','service_worker','robots_txt','plex_signin','plex_callback','plex_mobile_callback','plex_mobile_finalize','plex_logout'}
 
@@ -3266,17 +3266,39 @@ def seerr_movie_request(kind,media_id):
     finally:
         _MOVIE_REQUEST_LOCK.release()
 
-app.jinja_env.globals.update(movie_requests_enabled=_movie_requests_enabled,tv_requests_enabled=_tv_requests_enabled)
+app.jinja_env.globals.update(movie_requests_enabled=_movie_requests_enabled,tv_requests_enabled=_tv_requests_enabled,request_admin=is_admin)
+
+_REQUEST_ART_CACHE={}
+_REQUEST_ART_LOCK=threading.Lock()
+
+def _request_art(kind,mid):
+    key=(setting('seerr_url',''),kind,mid)
+    now=time.monotonic()
+    with _REQUEST_ART_LOCK:
+        cached=_REQUEST_ART_CACHE.get(key)
+        if cached and now-cached[0]<3600: return cached[1]
+    try:
+        raw=_seerr_get(kind+'/'+str(mid))
+        poster=raw.get('posterPath') or ''
+        value=dict(title=raw.get('title') or raw.get('name') or '',year=(raw.get('releaseDate') or raw.get('firstAirDate') or '')[:4],poster=poster if re.fullmatch(r'/[A-Za-z0-9_-]+\.(?:jpg|png|webp)',poster) else '')
+        with _REQUEST_ART_LOCK:
+            if len(_REQUEST_ART_CACHE)>=1000: _REQUEST_ART_CACHE.clear()
+            _REQUEST_ART_CACHE[key]=(now,value)
+        return value
+    except Exception: return {}
 
 @app.get('/api/seerr/my-requests')
 def seerr_my_requests():
     if not has_plex_access(): abort(403)
     try:
         plex_id=str(plex_user().get('id') or '')
-        if not re.fullmatch(r'[1-9][0-9]{0,19}',plex_id): abort(403)
+        if not re.fullmatch(r'[1-9][0-9]{0,19}',plex_id): return jsonify(state='unverified'),403
         user=_seerr_matched_user(plex_id)
         if user is None: return jsonify(state='unverified'),403
-        data=_seerr_get('request',{'take':50,'skip':0,'requestedBy':user['id'],'sort':'added','filter':'all'})
+        page=request.args.get('page','0')
+        if not re.fullmatch(r'[0-9]{1,5}',page): return jsonify(state='invalid'),400
+        skip=int(page)*12
+        data=_seerr_get('request',{'take':12,'skip':skip,'requestedBy':user['id'],'sort':'added','filter':'all'})
         rows=[]
         for item in data['results']:
             if (item.get('requestedBy') or {}).get('id')!=user['id']: continue
@@ -3285,9 +3307,15 @@ def seerr_my_requests():
             mid=media.get('tmdbId')
             if kind not in ('movie','tv') or type(mid) is not int or not 0<mid<10000000000: continue
             rows.append(dict(kind=kind,id=mid,status=item.get('status'),media_status=media.get('status'),created=item.get('createdAt'),seasons=[x.get('seasonNumber') for x in item.get('seasons') or [] if type(x.get('seasonNumber')) is int]))
-        return jsonify(state='matched',requests=rows),200,{'Cache-Control':'private, no-store'}
+        return jsonify(state='matched',requests=rows,has_more=len(data['results'])>=12),200,{'Cache-Control':'private, no-store'}
     except Exception:
         return jsonify(state='unavailable'),502
+
+@app.get('/api/seerr/request-art/<kind>/<int:mid>')
+def seerr_request_art(kind,mid):
+    if not has_plex_access(): abort(403)
+    if kind not in ('movie','tv') or not 0<mid<10000000000: abort(404)
+    return jsonify(_request_art(kind,mid)),200,{'Cache-Control':'private, max-age=300','Vary':'Cookie'}
 
 @app.post('/seerr/save')
 def seerr_save():
