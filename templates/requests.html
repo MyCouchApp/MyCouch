@@ -5,22 +5,25 @@
 {% if error %}<p class="text-danger">{{error}}</p>{% endif %}
 {% if detail %}
 <section class="panel mb-4">
-<h2>{{detail.title or detail.name}}</h2>
+<div class="row g-4 mb-3">{% if detail.poster %}<div class="col-4 col-md-2"><img class="img-fluid rounded" alt="Programme poster" referrerpolicy="no-referrer" src="https://image.tmdb.org/t/p/w342{{detail.poster}}"></div>{% endif %}<div class="col"><h2>{{detail.title or detail.name}}</h2>
 <p>{{detail.releaseDate or detail.firstAirDate or ''}}</p>
-<p>{{detail.overview or 'No synopsis available.'}}</p>
-{% if detail.status in [2,3,5] %}<p>This title is already requested, processing or available.</p>{% else %}
+<p>{{detail.overview or 'No synopsis available.'}}</p></div></div>
+{% if detail.kind=='movie' and detail.status!=1 %}<p>This title is already requested, processing or available.</p>{% else %}
 <form id="requestPreview">
 {% if detail.kind=='tv' %}
 <h4>Select seasons</h4>
-{% for season in detail.seasons %}<label class="d-block mb-2"><input type="checkbox" name="season" value="{{season.number}}"> {{season.name or ('Season ' ~ season.number)}}</label>{% else %}<p>No seasons available.</p>{% endfor %}
+<label class="d-block mb-3"><input type="checkbox" id="selectAllSeasons"> Select all requestable seasons</label>
+{% for season in detail.seasons %}<label class="d-block mb-2"><input type="checkbox" name="season" value="{{season.number}}" {% if not season.selectable %}disabled{% endif %}> Season {{season.number}}{% if season.name and season.name != ('Season ' ~ season.number) %} — {{season.name}}{% endif %} <small class="muted">· {{season.label}}</small></label>{% else %}<p>No seasons available.</p>{% endfor %}
 {% endif %}
 <button type="submit" class="btn btn-primary">Preview request</button>
 </form>
 <p id="previewResult" role="status" class="mt-3"></p>
 <script>
+const allSeasons=document.getElementById('selectAllSeasons');
+if(allSeasons){const choices=Array.from(document.querySelectorAll('#requestPreview input[name=season]:not(:disabled)'));allSeasons.disabled=!choices.length;allSeasons.addEventListener('change',()=>choices.forEach(x=>x.checked=allSeasons.checked));choices.forEach(x=>x.addEventListener('change',()=>{allSeasons.checked=choices.every(y=>y.checked);allSeasons.indeterminate=choices.some(y=>y.checked)&&!allSeasons.checked;}));}
 document.getElementById('requestPreview').addEventListener('submit',function(e){
 e.preventDefault();
-const seasons=Array.from(this.querySelectorAll('input:checked')).map(x=>x.value);
+const seasons=Array.from(this.querySelectorAll('input[name=season]:checked:not(:disabled)')).map(x=>x.value);
 const tv={{(detail.kind=='tv')|tojson}};
 document.getElementById('previewResult').textContent=tv&&!seasons.length?'Select at least one season.':'Simulated request confirmed'+(tv?' for seasons '+seasons.join(', '):'')+'. Nothing was sent to Seerr.';
 });
