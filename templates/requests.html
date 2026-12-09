@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% block content %}
 <h1>Requests</h1>
 <p class="muted">Discover movies and TV shows to add to your Plex library.</p>
-<div class="alert alert-info">{% if movie_requests_enabled() and detail and detail.kind=='movie' %}Movie requests are enabled. Confirming a real request may start a download according to Seerr rules.{% else %}Development preview — no requests or downloads will be submitted from this page.{% endif %}</div>
+<div class="alert alert-info">{% if detail and (((detail.kind=='movie' and movie_requests_enabled()) or (detail.kind=='tv' and tv_requests_enabled())) or (detail.kind=='tv' and tv_requests_enabled())) %}Real requests are enabled for this title. Confirming a real request may start a download according to Seerr rules.{% else %}Development preview — no requests or downloads will be submitted from this page.{% endif %}</div>
 <form id="verifySeerrSession" class="mb-3">
 <input type="hidden" name="_csrf" value="{{csrf_token()}}">
 <p class="small muted">Verify your existing Plex sign-in with the configured Seerr server. This sends your Plex login token to that server, which may refresh your Seerr account profile. Only continue if you trust the server and its network connection.</p>
@@ -43,16 +43,20 @@ document.getElementById('verifySeerrSession').addEventListener('submit',async fu
 <label class="d-block mb-3"><input type="checkbox" id="selectAllSeasons"> Select all requestable seasons</label>
 {% for season in detail.seasons %}<label class="d-block mb-2"><input type="checkbox" name="season" value="{{season.number}}" {% if not season.selectable %}disabled{% endif %}> Season {{season.number}}{% if season.name and season.name != ('Season ' ~ season.number) %} — {{season.name}}{% endif %} <small class="muted">· {{season.label}}</small></label>{% else %}<p>No seasons available.</p>{% endfor %}
 {% endif %}
-<button type="submit" class="btn btn-primary">Preview request</button>
-{% if detail.kind=='movie' and movie_requests_enabled() %}<button type="button" id="realMovieRequest" class="btn btn-outline-primary">Submit real movie request</button>{% endif %}
+{% if not ((detail.kind=='movie' and movie_requests_enabled()) or (detail.kind=='tv' and tv_requests_enabled())) %}<button type="submit" class="btn btn-primary">Preview request</button>{% endif %}
+{% if (detail.kind=='movie' and movie_requests_enabled()) or (detail.kind=='tv' and tv_requests_enabled()) %}<button type="button" id="realMovieRequest" class="btn btn-outline-primary">Submit request</button>{% endif %}
 </form>
 <p id="previewResult" role="status" class="mt-3"></p>
-{% if detail.kind=='movie' and movie_requests_enabled() %}
+{% if (detail.kind=='movie' and movie_requests_enabled()) or (detail.kind=='tv' and tv_requests_enabled()) %}
 <script>
 document.getElementById('realMovieRequest').addEventListener('click',async function(){
- if(!confirm('Submit a real movie request to Seerr? This sends your Plex login token to the configured Seerr server and may start a download.'))return;
+ const body=new URLSearchParams({confirm:'1',_csrf:{{csrf_token()|tojson}}});
+ const seasons=Array.from(document.querySelectorAll('#requestPreview input[name=season]:checked:not(:disabled)')).map(x=>x.value);
+ if({{(detail.kind=='tv')|tojson}}&&!seasons.length){document.getElementById('previewResult').textContent='Select at least one season.';return;}
+ seasons.forEach(x=>body.append('season',x));
+ if(!confirm('Submit a real request'+(seasons.length?' for seasons '+seasons.join(', '):'')+'? This sends your Plex login token to Seerr and may start a download.'))return;
  this.disabled=true;const out=document.getElementById('previewResult');out.textContent='Submitting…';
- try{const r=await fetch('/api/seerr/request/movie/{{detail.id}}',{method:'POST',body:new URLSearchParams({confirm:'1',_csrf:{{csrf_token()|tojson}}}),redirect:'error',cache:'no-store'});const d=await r.json();out.textContent=d.state==='submitted'?(d.request_status===1?'Request submitted — pending approval.':d.request_status===2?'Request submitted — approved.':'Request submitted. Check Seerr for status.'):'Request result: '+d.state+'. Check Seerr before retrying.';}catch(e){out.textContent='Outcome unknown. Check Seerr before retrying.';}
+ try{const r=await fetch('/api/seerr/request/{{detail.kind}}/{{detail.id}}',{method:'POST',body:body,redirect:'error',cache:'no-store'});const d=await r.json();out.textContent=d.state==='submitted'?(d.request_status===1?'Request submitted — pending approval.':d.request_status===2?'Request submitted — approved.':'Request submitted. Check Seerr for status.'):'Request result: '+d.state+'. Check Seerr before retrying.';if(d.state==='submitted'){const link=document.createElement('a');link.href=location.pathname;link.textContent=' Refresh availability';out.appendChild(link);}}catch(e){out.textContent='Outcome unknown. Check Seerr before retrying.';}
 });
 </script>
 {% endif %}
@@ -73,5 +77,18 @@ document.getElementById('previewResult').textContent=tv&&!seasons.length?'Select
 <section class="panel mb-3"><h3>Find something to request</h3><form id="universalSearch" class="input-group"><input id="universalQuery" class="form-control" maxlength="200" aria-label="Movie or TV title" placeholder="Search for a movie or TV show"><button class="btn btn-primary" type="submit">Search</button><button class="btn btn-outline-secondary" type="button" id="universalReset">Trending</button></form></section>
 {% include 'discovery_cards.html' %}
 
-<section class="panel mt-4"><h3>My Requests</h3><p class="muted">Request history will be enabled after secure user mapping is verified.</p></section>
+<section class="panel mt-4"><h3>My Requests</h3><button type="button" class="btn btn-outline-secondary" id="refreshRequests">Refresh my requests</button><div id="myRequestList" role="status" class="mt-3"></div>
+<script>
+(function(){
+ const out=document.getElementById('myRequestList'),button=document.getElementById('refreshRequests');
+ async function load(){
+ button.disabled=true;out.textContent='Loading your requests…';
+ try{const r=await fetch('/api/seerr/my-requests',{cache:'no-store',redirect:'error'});const d=await r.json();if(!r.ok||d.state!=='matched')throw Error();out.textContent='';
+ for(const item of d.requests){const row=document.createElement('p'),link=document.createElement('a');link.href='/requests/'+item.kind+'/'+item.id;link.textContent=(item.kind==='movie'?'Movie':'TV show')+' #'+item.id;row.appendChild(link);row.append(' — '+({3:'Processing',4:'Partially available',5:'Available'}[item.media_status]||{1:'Pending approval',2:'Approved',3:'Declined'}[item.status]||'Check status')+(item.seasons.length?' · Seasons '+item.seasons.join(', '):''));out.appendChild(row);}
+ if(!d.requests.length)out.textContent='No requests found in the latest results.';
+ }catch(e){out.textContent='Request history unavailable.';}finally{button.disabled=false;}
+ }
+ button.addEventListener('click',load);load();
+})();
+</script></section>
 {% endblock %}
