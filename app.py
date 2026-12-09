@@ -26,7 +26,7 @@ def _app_secret():
 app=Flask(__name__); app.secret_key=_app_secret()
 app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=(os.environ.get('MYCOUCH_SECURE_COOKIE') or os.environ.get('PLA_SECURE_COOKIE','0'))=='1',PERMANENT_SESSION_LIFETIME=timedelta(days=30))
 BUILD_LOCK=threading.Lock()
-APP_VERSION='3.1.0-dev.1'
+APP_VERSION='3.1.0-dev.2'
 PLEX_UPDATE_STATUS={'running':False,'last_update':None,'error':None}
 SMART_LOCK=threading.Lock(); SMART_MODEL=None; SMART_VECTORS=None; SMART_IDS=None
 BUILD_STATUS={'running':False,'stage':'Idle','percent':0,'current':0,'total':0,'message':'','started_at':None,'elapsed':0,'error':None,'complete':False}
@@ -328,7 +328,7 @@ app.jinja_env.filters['timestamp_date']=lambda v: datetime.fromtimestamp(int(v))
 app.jinja_env.filters['timestamp_datetime']=lambda v: datetime.fromtimestamp(int(v)).strftime('%d %b %Y %H:%M:%S') if v else '—'
 
 # Endpoints that expose library/history data require a verified Plex account.
-PLEX_ENDPOINTS={'dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
+PLEX_ENDPOINTS={'seerr_discovery','dashboard','movie_page','tv_page','movie_detail','show_detail','smart_search','tonight_on_mycouch','tonight_playlist_add','my_playlist','playlist_add_api','playlist_remove_api','playlist_list_api','smart_playlist_create_api','smart_search_history_clear','smart_search_poster','now_playing_api','media_preview_api','cleanup','my_history','services','services_status_api','file_processing','changelog'}
 # These are reachable before Plex authorization. Dashboard renders only the landing page while signed out.
 ANON_ENDPOINTS={'dashboard','setup_admin','login','logout','static','service_worker','robots_txt','plex_signin','plex_callback','plex_mobile_callback','plex_mobile_finalize','plex_logout'}
 
@@ -3094,18 +3094,35 @@ def seerr_test():
 
 @app.get('/api/seerr/discovery')
 def seerr_discovery():
-    if not is_admin(): abort(403)
+    if not has_plex_access(): abort(403)
     q=request.args.get('q','').strip()[:200]
-    try:
-        data=_seerr_get('search' if q else 'discover/trending',dict({'page':1},**({'query':q} if q else {})))
-        results=[]
-        for item in data.get('results',[])[:20]:
-            if item.get('mediaType') not in ('movie','tv'): continue
-            results.append({k:item.get(k) for k in ('id','mediaType','title','name','posterPath','releaseDate','firstAirDate','overview')})
-        return jsonify(results=results)
-    except Exception:
-        return jsonify(error='Seerr discovery unavailable. Check connection in Settings.'),502
-
+    local=[]
+    results=[]
+    configured=bool(setting('seerr_url') and setting('seerr_api_key'))
+    unavailable=False
+    if cache_ready() and q:
+        c=cache_conn()
+        try:
+            for kind,table,idcol in [('movie','movies','metadata_id'),('tv','shows','show_id')]:
+                rows=c.execute(f"select distinct {idcol} item_id,title,year from {table} where instr(lower(title),lower(?))>0 order by case when lower(title)=lower(?) then 0 else 1 end,title limit 12",(q,q))
+                for row in rows:
+                    local.append(dict(row,mediaType=kind))
+        finally: c.close()
+    if configured:
+        try:
+            data=_seerr_get('search' if q else 'discover/trending',dict({'page':1},**({'query':q} if q else {})))
+            for item in data.get('results',[])[:20]:
+                kind=item.get('mediaType')
+                if kind not in ('movie','tv'): continue
+                entry={k:item.get(k) for k in ('id','mediaType','title','name','posterPath','releaseDate','firstAirDate','overview')}
+                info=item.get('mediaInfo') or {}
+                entry['availability']={2:'Pending request',3:'Processing',4:'Partially available',5:'Available in Seerr'}.get(info.get('status'),'Not confirmed')
+                results.append(entry)
+        except Exception:
+            unavailable=True
+    response=jsonify(local=local,results=results,configured=configured,unavailable=unavailable)
+    response.headers['Cache-Control']='private, no-store'
+    return response
 
 @app.post('/uptime-kuma/save')
 def uptime_kuma_save():
