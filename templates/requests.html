@@ -2,6 +2,21 @@
 <h1>Requests</h1>
 <p class="muted">Discover movies and TV shows to add to your Plex library.</p>
 <div class="alert alert-info">Development preview — no requests or downloads will be submitted.</div>
+<p id="seerrAccountStatus" role="status" class="muted">Checking your request account…</p>
+<script>
+(async function(){
+ const el=document.getElementById('seerrAccountStatus');
+ try{
+  const r=await fetch('/api/seerr/account',{cache:'no-store',redirect:'error'});
+  const d=await r.json();
+  if(!r.ok||d.state==='unavailable')throw Error();
+  if(d.state!=='matched'){el.textContent='Your Plex account could not be matched to a request account. Contact your administrator.';return;}
+  const quota=k=>{const q=d.quota[k];return q.restricted?(Number.isInteger(q.remaining)?q.remaining+' remaining':q.used+' used of '+q.limit):'Unlimited';};
+  el.textContent='Request account matched. Movies: '+quota('movie')+' · TV: '+quota('tv')+'. Submission is not enabled yet.';
+ }catch(e){el.textContent='Request account verification is temporarily unavailable.';}
+})();
+</script>
+
 {% if error %}<p class="text-danger">{{error}}</p>{% endif %}
 {% if detail %}
 <section class="panel mb-4">
@@ -31,17 +46,8 @@ document.getElementById('previewResult').textContent=tv&&!seasons.length?'Select
 {% endif %}
 </section>
 {% endif %}
-<section class="panel"><h3>Find something to request</h3>
-<form id="requestSearch" class="input-group mb-3"><input id="requestQuery" class="form-control" maxlength="200" required placeholder="Movie or TV title"><button class="btn btn-primary">Search</button></form>
-<p id="requestStatus" role="status"></p><div id="requestResults" class="poster-grid"></div></section>
-<script>
-document.getElementById('requestSearch').addEventListener('submit',async function(e){
-e.preventDefault();const status=document.getElementById('requestStatus'), grid=document.getElementById('requestResults');grid.replaceChildren();status.textContent='Searching…';
-try{const r=await fetch('/api/seerr/discovery?'+new URLSearchParams({q:document.getElementById('requestQuery').value}),{cache:'no-store'});if(!r.ok)throw Error();const data=await r.json();
-for(const item of data.results){if(!Number.isInteger(item.id))continue;const a=document.createElement('a');a.className='poster-card';a.href='/requests/'+item.mediaType+'/'+item.id;const name=document.createElement('strong');name.textContent=item.title||item.name;const meta=document.createElement('small');meta.className='d-block';meta.textContent=item.availability; a.append(name,meta);grid.append(a);}
-status.textContent=data.unavailable?'Discovery unavailable.':grid.children.length?'':'No external matches found.';
-}catch(e){status.textContent='Search unavailable.';}
-});
-</script>
+<section class="panel mb-3"><h3>Find something to request</h3><form id="universalSearch" class="input-group"><input id="universalQuery" class="form-control" maxlength="200" aria-label="Movie or TV title" placeholder="Search for a movie or TV show"><button class="btn btn-primary" type="submit">Search</button><button class="btn btn-outline-secondary" type="button" id="universalReset">Trending</button></form></section>
+{% include 'discovery_cards.html' %}
+
 <section class="panel mt-4"><h3>My Requests</h3><p class="muted">Request history will be enabled after secure user mapping is verified.</p></section>
 {% endblock %}
