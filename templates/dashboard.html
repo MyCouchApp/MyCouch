@@ -1,13 +1,25 @@
 {% extends 'base.html' %}{% block content %}
-<section class="panel mb-4" aria-label="Universal search">
-  <h2>What shall we watch?</h2>
-  <p class="muted">Find movies and TV shows in Plex and discover what's trending beyond your library.</p>
+<section class="mc-welcome-hero mb-4">
+  <div class="mc-welcome-copy">
+    <span class="mc-kicker">Your media. Your history. What's next?</span>
+    <h1>Welcome to MyCouch</h1>
+    <p>Explore your Plex library, discover something to watch, revisit your history and keep an eye on your server — all from your couch.</p>
+    <h2 class="h4 mt-3">What shall we watch?</h2>
   <form id="universalSearch" class="input-group input-group-lg">
     <input class="form-control" id="universalQuery" maxlength="200" aria-label="Movie or TV title" placeholder="Search for a movie or TV show…">
     <button class="btn btn-primary" type="submit">Search</button>
     <button class="btn btn-outline-secondary" type="button" id="universalReset">Trending</button>
   </form>
   <p class="small muted mt-2"><a href="/smart-search">Prefer to describe what you want? Try Smart Search.</a></p>
+
+    <small class="muted">Library refreshed {{cache.refreshed_at or "never"}}.</small>
+  </div>
+  <div class="mc-welcome-art" aria-hidden="true">
+    <img src="/static/mascots/hero-wide.png?v=2.9.12-full-arms" alt="">
+  </div>
+</section>
+
+<section class="panel mb-4" aria-label="Universal search">
   <p id="discoveryStatus" role="status" class="muted">Loading discovery…</p>
   <div id="discoveryLocal" hidden><h4>In your Plex library</h4><div class="poster-grid mb-3"></div></div>
   <div id="discoveryExternal" hidden><h4 id="discoveryHeading">Trending movies &amp; TV</h4><div class="poster-grid"></div></div>
@@ -25,7 +37,7 @@
     const frame=document.createElement('div'); frame.className='poster-frame';
     const img=document.createElement('img'); img.alt=''; img.loading='lazy'; img.referrerPolicy='no-referrer';
     const fallback=document.createElement('div'); fallback.className='poster-fallback'; fallback.textContent='Poster unavailable';
-    const path=isLocal?'/smart-search/poster/'+encodeURIComponent(item.item_id):(/^\\/[A-Za-z0-9_.-]+$/.test(item.posterPath||'')?'https://image.tmdb.org/t/p/w342'+item.posterPath:'');
+    const path=isLocal?'/smart-search/poster/'+encodeURIComponent(item.item_id):(new RegExp('^/[A-Za-z0-9_.-]+?'https://image.tmdb.org/t/p/w342'+item.posterPath:'');
     if(path){img.src=path; img.onerror=()=>{img.style.display='none';fallback.style.display='flex';};frame.append(img);}else{fallback.style.display='flex';}
     frame.append(fallback);el.append(frame);
     const name=document.createElement('strong');name.textContent=title;el.append(name);
@@ -53,21 +65,35 @@
 })();
 </script>
 
-<section class="mc-welcome-hero mb-4">
-  <div class="mc-welcome-copy">
-    <span class="mc-kicker">Your media. Your history. What's next?</span>
-    <h1>Welcome to MyCouch</h1>
-    <p>Explore your Plex library, discover something to watch, revisit your history and keep an eye on your server — all from your couch.</p>
-    <div class="mc-welcome-actions">
-      <a class="btn btn-primary" href="/smart-search">Find something to watch</a>
-      <a class="btn btn-outline-secondary" href="#recent">See what's new</a>
-    </div>
-    <small class="muted">Library refreshed {{cache.refreshed_at or "never"}}.</small>
-  </div>
-  <div class="mc-welcome-art" aria-hidden="true">
-    <img src="/static/mascots/hero-wide.png?v=2.9.12-full-arms" alt="">
-  </div>
-</section>
+).test(item.posterPath||'')?'https://image.tmdb.org/t/p/w342'+item.posterPath:'');
+    if(path){img.src=path; img.onerror=()=>{img.style.display='none';fallback.style.display='flex';};frame.append(img);}else{fallback.style.display='flex';}
+    frame.append(fallback);el.append(frame);
+    const name=document.createElement('strong');name.textContent=title;el.append(name);
+    const meta=document.createElement('small');meta.textContent=[item.mediaType==='movie'?'Movie':'TV',isLocal?item.year:(item.releaseDate||item.firstAirDate||'').slice(0,4)].filter(Boolean).join(' · ');el.append(meta);
+    const label=document.createElement('small');label.textContent=isLocal?'In Plex library':item.availability;el.append(label);
+    return el;
+  }
+  async function load(q){
+    if(controller)controller.abort();controller=new AbortController();const current=controller;
+    status.textContent=q?'Searching…':'Loading trending titles…';local.hidden=true;external.hidden=true;
+    try{
+      const response=await fetch('/api/seerr/discovery?'+new URLSearchParams({q}),{signal:current.signal,cache:'no-store'});
+      if(!response.ok)throw Error('Discovery unavailable');
+      const data=await response.json();if(current!==controller)return;
+      local.querySelector('.poster-grid').replaceChildren(...data.local.map(x=>card(x,true)));
+      external.querySelector('.poster-grid').replaceChildren(...data.results.map(x=>card(x,false)));
+      local.hidden=!data.local.length;external.hidden=!data.results.length;
+      document.getElementById('discoveryHeading').textContent=q?'Seerr search results':'Trending movies & TV';
+      status.textContent=data.unavailable?'Seerr is unavailable. Plex search is still available.':!data.configured?'Search your Plex library. External discovery is not configured.':!data.local.length&&!data.results.length?'No matching titles found.':'';
+    }catch(e){if(current===controller&&e.name!=='AbortError')status.textContent='Discovery unavailable. Try again.';}
+  }
+  form.addEventListener('submit',e=>{e.preventDefault();load(input.value.trim());});
+  document.getElementById('universalReset').addEventListener('click',()=>{input.value='';load('');});
+  load('');
+})();
+</script>
+
+
 
 <section class="mc-shortcuts mb-4" aria-label="Explore MyCouch">
   <a class="mc-shortcut" href="/smart-search">
