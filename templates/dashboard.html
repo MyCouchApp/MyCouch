@@ -19,53 +19,7 @@
   </div>
 </section>
 
-<section class="panel mb-4" aria-label="Universal search">
-  <p id="discoveryStatus" role="status" class="muted">Loading discovery…</p>
-  <div id="discoveryLocal" hidden><h4>In your Plex library</h4><div class="poster-grid mb-3"></div></div>
-  <div id="discoveryExternal" hidden><h4 id="discoveryHeading">Trending movies &amp; TV</h4><div class="poster-grid"></div></div>
-  <p class="small muted mt-3">Discovery metadata and images from TMDB via Seerr. Availability is server-wide and reported by Seerr; requests are not enabled.</p>
-</section>
-<script>
-(function(){
-  const form=document.getElementById('universalSearch'), input=document.getElementById('universalQuery'), status=document.getElementById('discoveryStatus');
-  const local=document.getElementById('discoveryLocal'), external=document.getElementById('discoveryExternal');
-  let controller;
-  function card(item, isLocal){
-    const el=document.createElement(isLocal?'a':'div'); el.className='poster-card';
-    const title=item.title || item.name || 'Untitled';
-    if(isLocal) el.href=(item.mediaType==='movie'?'/movie/':'/show/')+encodeURIComponent(item.item_id);
-    const frame=document.createElement('div'); frame.className='poster-frame';
-    const img=document.createElement('img'); img.alt=''; img.loading='lazy'; img.referrerPolicy='no-referrer';
-    const fallback=document.createElement('div'); fallback.className='poster-fallback'; fallback.textContent='Poster unavailable';
-    const path=isLocal?'/smart-search/poster/'+encodeURIComponent(item.item_id):(new RegExp('^/[A-Za-z0-9_.-]+$').test(item.posterPath||'')?'https://image.tmdb.org/t/p/w342'+item.posterPath:'');
-    if(path){img.src=path; img.onerror=()=>{img.style.display='none';fallback.style.display='flex';};frame.append(img);}else{fallback.style.display='flex';}
-    frame.append(fallback);el.append(frame);
-    const name=document.createElement('strong');name.textContent=title;el.append(name);
-    const meta=document.createElement('small');meta.className='d-block';meta.textContent=[item.mediaType==='movie'?'Movie':'TV',isLocal?item.year:(item.releaseDate||item.firstAirDate||'').slice(0,4)].filter(Boolean).join(' · ');el.append(meta);
-    const label=document.createElement('small');label.className='d-block mt-1';label.textContent=isLocal?'Available on Plex':item.availability;el.append(label);
-    if(!isLocal && Number.isInteger(item.id)){const link=document.createElement('a');link.className='btn btn-sm btn-outline-primary mt-2';link.href='/requests/'+item.mediaType+'/'+item.id;link.textContent=item.availability==='Request'?'Request': 'View details';el.append(link);}
-
-    return el;
-  }
-  async function load(q){
-    if(controller)controller.abort();controller=new AbortController();const current=controller;
-    status.textContent=q?'Searching…':'Loading trending titles…';local.hidden=true;external.hidden=true;
-    try{
-      const response=await fetch('/api/seerr/discovery?'+new URLSearchParams({q}),{signal:current.signal,cache:'no-store'});
-      if(!response.ok)throw Error('Discovery unavailable');
-      const data=await response.json();if(current!==controller)return;
-      local.hidden=true;
-      external.querySelector('.poster-grid').replaceChildren(...data.local.map(x=>card(x,true)),...data.results.map(x=>card(x,false)));
-      external.hidden=!data.local.length&&!data.results.length;
-      document.getElementById('discoveryHeading').textContent=q?'Search Results':'Trending movies & TV';
-      status.textContent=data.unavailable?'Seerr is unavailable. Plex search is still available.':!data.configured?'Search your Plex library. External discovery is not configured.':!data.local.length&&!data.results.length?'No matching titles found.':'';
-    }catch(e){if(current===controller&&e.name!=='AbortError')status.textContent='Discovery unavailable. Try again.';}
-  }
-  form.addEventListener('submit',e=>{e.preventDefault();load(input.value.trim());});
-  document.getElementById('universalReset').addEventListener('click',()=>{input.value='';load('');});
-  load('');
-})();
-</script>
+{% include 'discovery_cards.html' %}
 
 <section class="mc-shortcuts mb-4" aria-label="Explore MyCouch">
   <a class="mc-shortcut" href="/smart-search">
