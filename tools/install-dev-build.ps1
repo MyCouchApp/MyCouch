@@ -35,7 +35,7 @@ try {
     $plan | ConvertTo-Json -Depth 4
     # Permit controlled app.py updates with database recovery; dependencies remain blocked.
     foreach ($path in $plan.ChangedFiles) {
-        if ($path -notmatch '^(app\.py|docs/[a-zA-Z0-9_-]+\.md|static/[a-zA-Z0-9_-]+\.css|templates/[a-zA-Z0-9_-]+\.html)$') { throw "Unsupported change: $path" }
+        if ($path -notmatch '^(README\.md|app\.py|docs/[a-zA-Z0-9_-]+\.md|static/[a-zA-Z0-9_-]+\.css|templates/[a-zA-Z0-9_-]+\.html)$') { throw "Unsupported change: $path" }
     }
     if (-not $Apply) { Write-Output 'Preview only.'; return }
     Wait-Build $plan.Installed
