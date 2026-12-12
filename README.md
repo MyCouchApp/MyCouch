@@ -6,7 +6,11 @@ v3.1.1 brings unified Plex and Seerr discovery, movie and TV requests, personal 
 
 <img src="static/mycouch-github.png" alt="MyCouch couch mascot" width="180">
 
-**Your media. Your history. What's next?**
+**Discover. Request. Relax.**
+
+🌐 **Official website: [mycouch.app](https://mycouch.app/)**
+
+[Explore the interactive tour](https://mycouch.app/#demo) · [Installation](https://mycouch.app/#install) · [Download latest release](https://github.com/MyCouchApp/MyCouch/releases/latest) · [Join the community](https://github.com/MyCouchApp/MyCouch/discussions)
 
 MyCouch is a self-hosted companion for exploring and understanding a Plex media library. It combines library analysis, viewing activity, discovery/search, personal play history, cleanup review, Radarr/Sonarr matching, Tautulli activity, optional Seerr discovery and requests, and optional Discord integration.
 
